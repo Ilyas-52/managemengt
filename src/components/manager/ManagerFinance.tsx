@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { AlertTriangle, Timer, Wallet, TrendingUp, UserCircle, FolderArchive, CheckCircle2, Calendar, FileText } from 'lucide-react';
+import { AlertTriangle, Timer, Wallet, TrendingUp, FolderArchive, CheckCircle2, Calendar, FileText } from 'lucide-react';
 
 import { Student, Agency } from '@/types/dashboard';
 
@@ -24,7 +24,6 @@ export default function ManagerFinance({
     selectedAgency
 }: Props) {
     const [showDoctorModal, setShowDoctorModal] = useState(false);
-    const [showArchiveMenu, setShowArchiveMenu] = useState(false);
 
     const matchDoctor = (dbValue: any, targetDoctor: string) => {
         if (typeof dbValue !== 'string') return false;
@@ -64,6 +63,23 @@ export default function ManagerFinance({
             }
         }
         return null;
+    };
+
+    const getContractStatus = (s: Student) => {
+        const sourceText = `${s.notes || ''} ${s.pratique_note || ''}`;
+        const match = sourceText.match(/\[CONTRACT_DATA:({.*?})\]/);
+        if (match) {
+            try {
+                const parsed = JSON.parse(match[1]);
+                return {
+                    contractSigned: Boolean(parsed.contractSigned),
+                    trainingCompleted: Boolean(parsed.trainingCompleted),
+                };
+            } catch {
+                // تجاهل خطأ التحليل
+            }
+        }
+        return { contractSigned: false, trainingCompleted: false };
     };
 
     const handlePrintDoctorReport = (doctorName: string) => {
@@ -177,9 +193,7 @@ export default function ManagerFinance({
         `);
         printWindow.document.close();
     };
-    // 🖨️ دالة توليد وطباعة PDF الأرشيف التفصيلي لأي صنف بيرمي (أوتوماتيك 100%)
-    // 🖨️ دالة توليد تقرير أرشيف خفيف، مفرز ومفهوم 100% لجميع الأصناف
-    // 🖨️ دالة توليد تقرير أرشيف خفيف وصارم بصنف B (السيارات) مع جلب النتيجة من سيسيتيم الامتحانات
+
     const handlePrintArchiveReport = () => {
         const iframe = document.createElement('iframe');
         iframe.style.display = 'none';
@@ -187,7 +201,6 @@ export default function ManagerFinance({
         const printWindow = iframe.contentWindow;
         if (!printWindow) return;
 
-        // 🚀 الفرز الصارم: مؤرشفين + صنف B فقط
         const targetStudents = filteredStudents.filter(s => {
             const sType = s.license_type || s.licenseType || 'B';
             return s.status === 'archived' && String(sType).trim().toUpperCase() === 'B';
@@ -198,7 +211,6 @@ export default function ManagerFinance({
             const paid = (s.tranche_1 || 0) + (s.tranche_2 || 0) + (s.tranche_3 || 0) + (s.tranche_4 || 0) + (s.tranche_5 || 0) + (s.tranche_6 || 0);
             const rest = (s.total_price || 0) - paid;
 
-            // 🎯 جلب النتيجة من سيستم الامتحانات
             const result = (window as any).examResults?.find((r: any) => r.student_name === name) || {};
             const isTheoryPassed = result.theory_result === 'admis' || result.theory_result_2 === 'admis';
             const isWinner = isTheoryPassed && (result.practical_result === 'admis' || result.practical_result_2 === 'admis');
@@ -232,7 +244,6 @@ export default function ManagerFinance({
                 <style>
                     @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
                     
-                    /* 📐 المسمار الصارم للفورمات A4 الميتة لمنع التنقاز العشوائي */
                     @page { 
                         size: A4 portrait; 
                         margin: 10mm 15mm 15mm 15mm; 
@@ -254,12 +265,10 @@ export default function ManagerFinance({
                     .header h1 { font-size: 20px; font-weight: 900; color: #0f172a; margin: 0; }
                     .agency-badge { display: inline-block; padding: 4px 14px; background-color: #f1f5f9; color: #334155; border-radius: 8px; font-size: 12px; font-weight: 900; margin-top: 8px; border: 1px solid #cbd5e1; }
                     
-                    /* 📊 ضبط عرض الجدول ومحاصرة السطور لعدم القفز */
                     table { width: 100%; border-collapse: collapse; margin-top: 15px; table-layout: auto; }
                     th, td { border: 1px solid #0f172a; padding: 8px 6px; font-size: 12px; vertical-align: middle; }
                     th { background-color: #f8fafc; font-weight: 900; color: #0f172a; text-align: center; }
                     
-                    /* 🛡️ منع تقطيع السطور وسط الخلايا */
                     tr { page-break-inside: avoid; page-break-after: auto; }
                     
                     .student-name { text-align: right; font-weight: 700; padding-right: 8px; color: #0f172a; font-size: 13px; }
@@ -308,11 +317,13 @@ export default function ManagerFinance({
         `);
         printWindow.document.close();
     };
+
     const activeStudentsOnly = filteredStudents.filter(s => s.status !== 'archived');
+
     return (
         <div className="px-2 lg:px-8 space-y-8 font-black italic uppercase tracking-tighter" dir="rtl">
 
-            {/* 🔝 Action Header مدموج فيه بوطون الأرشيف الجديد بـ الفن بلا ما يخسر القديم */}
+            {/* 🔝 Action Header */}
             <div className="flex flex-wrap items-center justify-between gap-4 bg-white border-2 border-slate-100 rounded-[25px] p-5 shadow-sm italic not-uppercase text-right">
                 <div>
                     <h2 className="text-lg text-slate-900 font-black leading-none">إدارة الفحص الطبي (VM) والأرشيف</h2>
@@ -320,23 +331,17 @@ export default function ManagerFinance({
                 </div>
 
                 <div className="flex items-center gap-3 relative">
-                    {/* 🗂️ بوطون أرشيف الناجحين الجديد مع القائمة المنسدلة الذكية */}
                     <div className="relative">
                         <button
-    type="button"
-    onClick={handlePrintArchiveReport} // 👈 كيعيط للدالة لي مأمنة على صنف B نيشان بلا مشاكل
-    className="h-11 px-6 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black shadow-lg transition-all flex items-center gap-2 border-none cursor-pointer"
->
-    <FolderArchive size={16} />
-    <span>🗂️ استخراج أرشيف صنف B</span>
-</button>
-
-                        {/* 📊 القائمة المنسدلة د الأصناف (كتطلع غي إيلا برك على البوطون) */}
-                       {/* 🗂️ بوطون استخراج أرشيف صنف B مباشر وصافي بلا منيو منسدل */}
-
+                            type="button"
+                            onClick={handlePrintArchiveReport}
+                            className="h-11 px-6 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black shadow-lg transition-all flex items-center gap-2 border-none cursor-pointer"
+                        >
+                            <FolderArchive size={16} />
+                            <span>🗂️ استخراج أرشيف صنف B</span>
+                        </button>
                     </div>
 
-                    {/* 🔵 بوطون الفحص الطبي ديالك الأصلي (بقا كيم كان بـ المليلمتر) */}
                     <button
                         type="button"
                         onClick={() => setShowDoctorModal(true)}
@@ -348,7 +353,7 @@ export default function ManagerFinance({
                 </div>
             </div>
 
-            {/* 🔝 STATS - (بقا كيم كان بـ الضبط) */}
+            {/* 🔝 STATS */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white border-2 border-slate-100 rounded-[25px] p-5 flex items-center justify-between shadow-sm">
                     <div>
@@ -379,14 +384,15 @@ export default function ManagerFinance({
                 </div>
             </div>
 
-            {/* 📱 نسخة التليفون: Cards (معدلة بـ تواريخ الدفعات) */}
+            {/* 📱 نسخة التليفون: Cards */}
             <div className="grid grid-cols-1 gap-6 sm:hidden" dir="rtl">
                 {activeStudentsOnly.map(s => {
                     const paid = (s.tranche_1 || 0) + (s.tranche_2 || 0) + (s.tranche_3 || 0) + (s.tranche_4 || 0) + (s.tranche_5 || 0) + (s.tranche_6 || 0);
                     const rest = (s.total_price || 0) - paid;
                     const hasExam = s.exam_date && s.exam_date !== '';
                     const totalTimbre = (s.t1_timbre_amount || 0) + (s.t2_timbre_amount || 0) + (s.t3_timbre_amount || 0) + (s.t4_timbre_amount || 0) + (s.t5_timbre_amount || 0) + (s.t6_timbre_amount || 0);
-                    const isMedicalPaid = s.t1_medical_paid || s.t2_medical_paid || s.t3_medical_paid || s.t4_medical_paid || s.t5_medical_paid || s.t5_medical_paid;
+                    const isMedicalPaid = s.t1_medical_paid || s.t2_medical_paid || s.t3_medical_paid || s.t4_medical_paid || s.t5_medical_paid || s.t6_medical_paid;
+                    const contractStatus = getContractStatus(s);
 
                     return (
                         <div key={s.id} className="bg-white border-2 border-slate-900 rounded-[35px] p-6 shadow-sm space-y-4 text-right">
@@ -435,6 +441,24 @@ export default function ManagerFinance({
                                 </div>
                             </div>
 
+                            {/* 📄 عقد التكوين ونهاية التكوين */}
+                            <div className="flex gap-2">
+                                <div className={`flex-1 py-1.5 px-2 rounded-xl border text-center text-[9px] font-black ${
+                                    contractStatus.contractSigned
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-rose-50 text-rose-600 border-rose-200'
+                                }`}>
+                                    عقد التكوين: {contractStatus.contractSigned ? '✓ متقاليزي' : '✕ غير متقاليزي'}
+                                </div>
+                                <div className={`flex-1 py-1.5 px-2 rounded-xl border text-center text-[9px] font-black ${
+                                    contractStatus.trainingCompleted
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-rose-50 text-rose-600 border-rose-200'
+                                }`}>
+                                    نهاية التكوين: {contractStatus.trainingCompleted ? '✓ متقاليزي' : '✕ غير متقاليزي'}
+                                </div>
+                            </div>
+
                             <div className="grid grid-cols-5 gap-1.5">
                                 {[1, 2, 3, 4, 5, 6].map(n => {
                                     const trancheAmount = s[`tranche_${n}`] || 0;
@@ -447,7 +471,6 @@ export default function ManagerFinance({
                                             <span className="text-[7px] uppercase opacity-60 font-black italic">T{n}</span>
                                             <span className="text-[9px] font-black text-slate-900 leading-none">{trancheAmount > 0 ? `${trancheAmount} DH` : '--'}</span>
 
-                                            {/* 📅 مسمار التليفون: تاريخ الدفعة */}
                                             {trancheAmount > 0 && trancheDate && (
                                                 <span className="text-[6px] text-emerald-600 font-black mt-0.5">
                                                     {new Date(trancheDate).toLocaleDateString('fr-FR', {
@@ -481,10 +504,10 @@ export default function ManagerFinance({
                 })}
             </div>
 
-            {/* 💻 نسخة الـ PC: الجدول الكبـير (معدلة بـ الخانة الجديدة) */}
+            {/* 💻 نسخة الـ PC: الجدول الكبير */}
             <div className="hidden sm:block bg-white border border-slate-200 rounded-[40px] shadow-sm overflow-hidden">
                 <div className="w-full overflow-x-auto scrollbar-thin scrollbar-thumb-slate-200">
-                    <table className="w-full min-w-[1400px] text-right border-separate border-spacing-0" dir="rtl">
+                    <table className="w-full min-w-[1550px] text-right border-separate border-spacing-0" dir="rtl">
                         <thead className="bg-slate-50/80 text-slate-500 text-[10px]">
                             <tr>
                                 <th className="p-6 sticky right-0 bg-white z-40 border-l border-slate-100 w-[200px] text-slate-900 shadow-[2px_0_5px_rgba(0,0,0,0.05)]">
@@ -492,12 +515,10 @@ export default function ManagerFinance({
                                 </th>
                                 <th className="text-center p-4">الثمن الكلي</th>
                                 <th className="text-center p-4">الدفعات (T1-T6)</th>
-
-                                {/* 🚀 المسمار: العمود الجديد لتواريخ الدفعات */}
                                 <th className="text-center p-4 w-[150px] bg-slate-50/50">تواريخ الدفعات</th>
-
                                 <th className="text-center w-[120px] p-4">التمبر (TB)</th>
                                 <th className="text-center w-[100px] p-4">الفحص (VM)</th>
+                                <th className="text-center w-[170px] p-4">العقد ونهاية التكوين</th>
                                 <th className="text-center p-4">تاريخ الامتحان</th>
                                 <th className="text-left pl-8 p-4">الباقي</th>
                             </tr>
@@ -508,7 +529,8 @@ export default function ManagerFinance({
                                 const rest = (s.total_price || 0) - paid;
                                 const needsWarning = s.exam_date && rest > 0;
                                 const totalTimbre = (s.t1_timbre_amount || 0) + (s.t2_timbre_amount || 0) + (s.t3_timbre_amount || 0) + (s.t4_timbre_amount || 0) + (s.t5_timbre_amount || 0) + (s.t6_timbre_amount || 0);
-                                const isMedicalPaid = s.t1_medical_paid || s.t2_medical_paid || s.t3_medical_paid || s.t4_medical_paid || s.t5_medical_paid || s.t5_medical_paid;
+                                const isMedicalPaid = s.t1_medical_paid || s.t2_medical_paid || s.t3_medical_paid || s.t4_medical_paid || s.t5_medical_paid || s.t6_medical_paid;
+                                const contractStatus = getContractStatus(s);
 
                                 return (
                                     <tr key={s.id} className="hover:bg-slate-50/50 transition-all group">
@@ -520,7 +542,6 @@ export default function ManagerFinance({
                                         </td>
                                         <td className="text-center text-slate-900 font-black p-4">DH {s.total_price}</td>
 
-                                        {/* الدفعات (بقات كيم كانت) */}
                                         <td className="p-4">
                                             <div className="flex justify-center gap-2">
                                                 {[1, 2, 3, 4, 5, 6].map(n => {
@@ -557,7 +578,6 @@ export default function ManagerFinance({
                                             </div>
                                         </td>
 
-                                        {/* 🚀 المسمار: العمود الجديد لتواريخ الدفعات */}
                                         <td className="p-4 bg-slate-50/30">
                                             <div className="flex flex-col gap-1.5 items-center">
                                                 {[1, 2, 3, 4, 5, 6].map(n => {
@@ -585,6 +605,7 @@ export default function ManagerFinance({
                                                 <span className="text-[10px] font-black leading-none">{totalTimbre > 0 ? `${totalTimbre} DH` : '--'}</span>
                                             </div>
                                         </td>
+
                                         <td className="p-2 text-center">
                                             {(() => {
                                                 const doc = getDoctorName(s);
@@ -603,6 +624,26 @@ export default function ManagerFinance({
                                                 );
                                             })()}
                                         </td>
+
+                                        <td className="p-2 text-center">
+                                            <div className="flex flex-col gap-1 items-center">
+                                                <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black border ${
+                                                    contractStatus.contractSigned
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                        : 'bg-rose-50 text-rose-600 border-rose-200'
+                                                }`}>
+                                                    عقد: {contractStatus.contractSigned ? '✓' : '✕'}
+                                                </span>
+                                                <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black border ${
+                                                    contractStatus.trainingCompleted
+                                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                        : 'bg-rose-50 text-rose-600 border-rose-200'
+                                                }`}>
+                                                    نهاية: {contractStatus.trainingCompleted ? '✓' : '✕'}
+                                                </span>
+                                            </div>
+                                        </td>
+
                                         <td className="text-center p-4">
                                             <div className="flex flex-col items-center gap-1">
                                                 <span className="text-slate-900 font-black text-xs">{s.exam_date || '--'}</span>
@@ -614,6 +655,7 @@ export default function ManagerFinance({
                                                 )}
                                             </div>
                                         </td>
+
                                         <td className="p-6 text-left pl-8">
                                             <span className={`px-4 py-2 rounded-xl text-[12px] font-black shadow-sm border ${rest === 0 ? 'bg-emerald-500 border-emerald-600 text-white' : 'bg-rose-50 text-rose-600 border-rose-200'}`}>
                                                 {rest === 0 ? 'خالص ✓' : `${rest} DH`}
@@ -626,6 +668,7 @@ export default function ManagerFinance({
                     </table>
                 </div>
             </div>
+
             {showDoctorModal && (
                 <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[9999] p-4 animate-in fade-in duration-200" style={{ fontStyle: 'normal' }}>
                     <div className="bg-white rounded-[35px] border-2 border-slate-900 p-8 w-full max-w-[400px] shadow-2xl space-y-6 text-right animate-in zoom-in-95 duration-200">

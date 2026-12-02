@@ -40,6 +40,8 @@ export interface FormData {
     notes?: string;
     status?: string;
     [key: string]: any;
+    contractSigned?: boolean;
+    trainingCompleted?: boolean;
 }
 
 interface TheorieFormProps {
@@ -281,6 +283,44 @@ export default function TheorieForm({
                     ))}
                 </div>
             </div>
+            <div className="mt-10 bg-white rounded-[30px] p-6 sm:p-8 border border-slate-100 shadow-sm space-y-5">
+    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h2 className="text-sm text-slate-500 font-black tracking-widest">متابعة عقد التكوين ونهاية التكوين</h2>
+        <span className="text-[11px] font-bold text-slate-400">تأكيد</span>
+    </div>
+
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <button
+            type="button"
+            onClick={() => setFormData(prev => ({ ...prev, contractSigned: !prev.contractSigned }))}
+            className={`h-16 px-5 rounded-2xl border-2 transition-all flex items-center justify-between font-black text-sm ${
+                formData.contractSigned
+                    ? 'bg-emerald-500 text-white border-emerald-500 shadow-md'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-400'
+            }`}
+        >
+            <span>📄 عقد التكوين (3 أيام)</span>
+            <span className="text-xs px-3 py-1 rounded-full bg-black/10">
+                {formData.contractSigned ? '✓ مقاليزي' : 'غير مقاليزي'}
+            </span>
+        </button>
+
+        <button
+            type="button"
+            onClick={() => setFormData(prev => ({ ...prev, trainingCompleted: !prev.trainingCompleted }))}
+            className={`h-16 px-5 rounded-2xl border-2 transition-all flex items-center justify-between font-black text-sm ${
+                formData.trainingCompleted
+                    ? 'bg-emerald-500 text-white border-emerald-500 shadow-md'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-400'
+            }`}
+        >
+            <span>🎓 نهاية التكوين (شهر)</span>
+            <span className="text-xs px-3 py-1 rounded-full bg-black/10">
+                {formData.trainingCompleted ? '✓ متقاليزي' : 'غير متقاليزي'}
+            </span>
+        </button>
+    </div>
+</div>
             <div className="mt-12 bg-amber-50 rounded-[30px] p-6 sm:p-10 border border-amber-100 shadow-inner">
                 <div className="flex items-center gap-3 mb-6">
                     <div className="w-12 h-12 bg-amber-500 rounded-2xl flex items-center justify-center text-white shadow-lg rotate-3">

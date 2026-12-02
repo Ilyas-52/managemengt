@@ -18,7 +18,7 @@ const ACCESS_CONFIG: Record<string, { role: string, agence: string, full_name: s
 
     //  وكالة تزغين - Tazaghine
     'THEO-TAZ-WAZ': { role: 'instructor_theory', agence: 'Tazaghine', full_name: 'wafae/zakaria' },
-    'PRAT-TAZ-BELK': { role: 'instructor_practical', agence: 'Tazaghine', full_name: 'belkassmi' },
+    'PRAT-TAZ-MAJID': { role: 'instructor_practical', agence: 'Tazaghine', full_name: 'belkassmi' },
 
     //  وكالة ازغار - Azghar
     'THEO-AZG-BRH': { role: 'instructor_theory', agence: 'Azghar', full_name: 'brahim' },
@@ -30,9 +30,9 @@ const ACCESS_CONFIG: Record<string, { role: string, agence: string, full_name: s
 
 export default function SignUpPage() {
 
-   if (process.env.NODE_ENV !== 'development') {
-        notFound();
-    }
+  // if (process.env.NODE_ENV !== 'development') {
+       // notFound();
+   // }
     const router = useRouter();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');

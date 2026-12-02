@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bell, X, Calendar, RotateCcw } from 'lucide-react';
+import { Bell, X, Calendar, RotateCcw, Pin } from 'lucide-react';
 
 export interface Notification {
     id: string;
@@ -12,6 +12,8 @@ export interface Notification {
     agence_name?: string;
     agency?: string;
     isFleet?: boolean;
+    isPinned?: boolean;
+    isCritical?: boolean;
 }
 
 interface Props {
@@ -25,21 +27,24 @@ interface Props {
     onNavigate: (n: Notification) => void;
 }
 
-export default function NotificationDropdown({ 
-    notifications, 
-    unreadCount, 
-    selectedDate = '', 
-    onDateChange, 
-    onMarkAllRead, 
-    onMarkSingleRead, 
-    onDeleteNotification, 
-    onNavigate 
+export default function NotificationDropdown({
+    notifications,
+    unreadCount,
+    selectedDate = '',
+    onDateChange,
+    onMarkAllRead,
+    onMarkSingleRead,
+    onDeleteNotification,
+    onNavigate
 }: Props) {
     const [isOpen, setIsOpen] = useState(false);
 
+    const visibleNotifications = (notifications || []).filter(
+        (n) => !(Boolean(n.isFleet) && Boolean(n.isPinned))
+    );
+
     return (
         <div className="relative inline-flex items-center">
-            {/* 🔔 الجرس + الكاونتر */}
             <button
                 onClick={() => setIsOpen(!isOpen)}
                 className="relative p-3 bg-white border border-slate-100 rounded-2xl text-slate-400 hover:border-[#0F5A3E] transition-all shadow-sm group"
@@ -58,13 +63,11 @@ export default function NotificationDropdown({
             <AnimatePresence>
                 {isOpen && (
                     <>
-                        {/* Overlay */}
                         <div
                             className="fixed inset-0 w-full h-full bg-black/20 backdrop-blur-[2px] z-[999998]"
                             onClick={() => setIsOpen(false)}
                         />
 
-                        {/* الصندوقة */}
                         <motion.div
                             initial={{ opacity: 0, y: -20 }}
                             animate={{ opacity: 1, y: 0 }}
@@ -80,7 +83,6 @@ export default function NotificationDropdown({
                                 borderRadius: '35px'
                             }}
                         >
-                            {/* Header */}
                             <div className="p-4 border-b border-slate-100 bg-slate-50/80 flex flex-col gap-3 shrink-0" dir="rtl">
                                 <div className="flex justify-between items-center">
                                     <div className="flex items-center gap-2">
@@ -92,8 +94,7 @@ export default function NotificationDropdown({
                                     </button>
                                 </div>
 
-                                {/* 🌟 فلتر اختيار التاريخ المطور ليعمل 100% ف التليفون والتاتش */}
-                                <div 
+                                <div
                                     onClick={(e) => {
                                         const input = e.currentTarget.querySelector('input');
                                         if (input) {
@@ -103,7 +104,7 @@ export default function NotificationDropdown({
                                     className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-2 rounded-2xl shadow-sm cursor-pointer select-none"
                                 >
                                     <Calendar size={14} className="text-slate-400 shrink-0 pointer-events-none" />
-                                    <input 
+                                    <input
                                         type="date"
                                         value={selectedDate}
                                         onClick={(e) => e.stopPropagation()}
@@ -111,11 +112,11 @@ export default function NotificationDropdown({
                                         className="w-full bg-transparent text-slate-800 text-[11px] font-black outline-none cursor-pointer"
                                     />
                                     {selectedDate && (
-                                        <button 
+                                        <button
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 onDateChange?.('');
-                                            }} 
+                                            }}
                                             className="text-[10px] font-black text-rose-500 hover:bg-rose-50 px-2 py-1 rounded-md flex items-center gap-1 shrink-0"
                                             title="عرض إشعارات اليوم الحالية"
                                         >
@@ -125,15 +126,14 @@ export default function NotificationDropdown({
                                 </div>
                             </div>
 
-                            {/* 📜 الـ List مع الـ Scroll */}
                             <div className="flex-1 overflow-y-auto p-4 custom-scrollbar bg-white" dir="rtl">
-                                {notifications.length === 0 ? (
+                                {visibleNotifications.length === 0 ? (
                                     <div className="h-full flex flex-col items-center justify-center opacity-30 italic text-[10px] font-black uppercase">
                                         {selectedDate ? `لا توجد تنبيهات بتاريخ ${selectedDate}` : 'السجل فارغ'}
                                     </div>
                                 ) : (
                                     <div className="space-y-3">
-                                        {notifications.map((n) => {
+                                        {visibleNotifications.map((n) => {
                                             const dateObj = new Date(n.created_at);
                                             const formattedDate = dateObj.toISOString().split('T')[0];
                                             const formattedTime = dateObj.toTimeString().substring(0, 5);
@@ -142,21 +142,40 @@ export default function NotificationDropdown({
                                                 <div
                                                     key={`${n.id}-${n.isFleet ? 'fleet' : 'reg'}`}
                                                     onClick={() => {
-                                                        if (!n.is_read) onMarkSingleRead(n.id, n.isFleet);
+                                                        if (!n.is_read && !n.isPinned) onMarkSingleRead(n.id, n.isFleet);
                                                         onNavigate(n);
                                                         setIsOpen(false);
                                                     }}
-                                                    className={`p-4 rounded-[25px] flex gap-3 cursor-pointer transition-all border mb-2 ${!n.is_read ? 'bg-emerald-50/50 border-emerald-100' : 'bg-white border-slate-100'}`}
+                                                    className={`p-4 rounded-[25px] flex gap-3 cursor-pointer transition-all border mb-2 ${
+                                                        n.isPinned
+                                                            ? 'bg-rose-50/90 border-rose-300 shadow-[0_6px_18px_rgba(225,29,72,0.14)]'
+                                                            : !n.is_read
+                                                                ? 'bg-emerald-50/50 border-emerald-100'
+                                                                : 'bg-white border-slate-100'
+                                                    }`}
                                                     dir="rtl"
                                                 >
-                                                    <div className={`h-10 w-10 rounded-[15px] flex items-center justify-center font-black text-xs shrink-0 border-2 ${!n.is_read ? 'bg-[#0F5A3E] text-white border-[#0F5A3E]' : 'bg-slate-50 text-slate-400 border-slate-100'}`}>
-                                                        {n.isFleet ? '🏎️' : (n.staff_name?.[0]?.toUpperCase() || '🔔')}
+                                                    <div
+                                                        className={`h-10 w-10 rounded-[15px] flex items-center justify-center font-black text-xs shrink-0 border-2 ${
+                                                            n.isPinned
+                                                                ? 'bg-rose-600 text-white border-rose-700'
+                                                                : !n.is_read
+                                                                    ? 'bg-[#0F5A3E] text-white border-[#0F5A3E]'
+                                                                    : 'bg-slate-50 text-slate-400 border-slate-100'
+                                                        }`}
+                                                    >
+                                                        {n.isPinned ? '📌' : n.isFleet ? '🏎️' : (n.staff_name?.[0]?.toUpperCase() || '🔔')}
                                                     </div>
 
                                                     <div className="flex-1 min-w-0 text-right">
                                                         <div className="flex justify-between items-center mb-1.5 gap-2">
-                                                            <span className="text-[10px] font-black text-slate-500 uppercase italic leading-none shrink-0">
-                                                                {n.isFleet ? (
+                                                            <span className={`text-[10px] font-black uppercase italic leading-none shrink-0 flex items-center gap-1 ${n.isPinned ? 'text-rose-700' : 'text-slate-500'}`}>
+                                                                {n.isPinned ? (
+                                                                    <>
+                                                                        <Pin size={10} className="text-rose-600 fill-rose-600" />
+                                                                        مثبت - مراقبة الأسطول
+                                                                    </>
+                                                                ) : n.isFleet ? (
                                                                     n.agency === 'Krona' ? '🏎️ أسطول كرونة' :
                                                                         n.agency === 'Tazaghine' ? '🏎️ أسطول تازاغين' :
                                                                             n.agency === 'Azghar' ? '🏎️ أسطول أزغار' :
@@ -171,21 +190,23 @@ export default function NotificationDropdown({
                                                                 <span className="font-black text-slate-950 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded text-[10px] leading-none">
                                                                     {formattedTime}
                                                                 </span>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        onDeleteNotification(n.id, n.isFleet);
-                                                                    }}
-                                                                    className="text-slate-400 hover:text-rose-500 transition-colors p-0.5 rounded-md hover:bg-rose-50 flex items-center justify-center shrink-0"
-                                                                    title="حذف التنبيه"
-                                                                >
-                                                                    <X size={12} />
-                                                                </button>
+                                                                {!n.isPinned && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            onDeleteNotification(n.id, n.isFleet);
+                                                                        }}
+                                                                        className="text-slate-400 hover:text-rose-500 transition-colors p-0.5 rounded-md hover:bg-rose-50 flex items-center justify-center shrink-0"
+                                                                        title="حذف التنبيه"
+                                                                    >
+                                                                        <X size={12} />
+                                                                    </button>
+                                                                )}
                                                             </div>
                                                         </div>
 
-                                                        <p className="text-xs font-black text-slate-950 tracking-tighter leading-snug w-full">
+                                                        <p className={`text-xs font-black tracking-tighter leading-snug w-full ${n.isPinned ? 'text-rose-950' : 'text-slate-950'}`}>
                                                             {n.message}
                                                         </p>
                                                     </div>
@@ -196,7 +217,6 @@ export default function NotificationDropdown({
                                 )}
                             </div>
 
-                            {/* Footer */}
                             <div className="p-4 border-t border-slate-100 bg-slate-50/30 shrink-0">
                                 <button
                                     onClick={onMarkAllRead}

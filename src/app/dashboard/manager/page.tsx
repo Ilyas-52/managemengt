@@ -6,7 +6,7 @@ import NotificationDropdown, { Notification } from '@/components/NotificationDro
 import { useNotifications } from '@/hooks/useNotifications';
 import ManagerGPRS from '@/components/manager/ManagerGPRS';
 import ManagerTrucks from '@/components/manager/ManagerTrucks';
-import { Search, ShieldCheck, Clock, Truck, Scale, Menu, X, Calendar, ClipboardCheck, Wallet, Car, GraduationCap, Coins, ChevronDown, Gauge, FileText, LogOut } from 'lucide-react';
+import { Search, ShieldCheck, Clock, Truck, Scale, Menu, X, Calendar, ClipboardCheck, Wallet, Car, GraduationCap, Coins, ChevronDown, Gauge, FileText, LogOut, AlertTriangle } from 'lucide-react';
 
 // استيراد الشقوف
 import ManagerFinance from '@/components/manager/ManagerFinance';
@@ -28,6 +28,13 @@ const GlobalReports = dynamic(() => import('@/components/manager/GlobalReports')
     ssr: false,
     loading: () => <div className="p-20 text-center font-black animate-pulse text-slate-300">جاري تحميل نظام الأرشيف...</div>
 });
+
+const VEHICLE_AGENCY_MAP: { vehicle: string; agency: string }[] = [
+    { vehicle: 'Peugeot 208', agency: 'Boudinar' },
+    { vehicle: 'Clio 4', agency: 'Krona' },
+    { vehicle: 'Opel Corsa', agency: 'Tazaghine' },
+    { vehicle: 'Dacia Sandero', agency: 'Azghar' },
+];
 
 const getMonday = (date: string | Date) => {
     const d = new Date(date);
@@ -100,6 +107,7 @@ export default function ManagerTerminal() {
     const [agencies, setAgencies] = useState<Agency[]>([]);
     // Bootstrap selectedAgency from persisted state — will be replaced with full object once agencies load
     const [selectedAgency, setSelectedAgency] = useState<Agency | null>(() => readPersistedState().selectedAgency ?? null);
+    const [fleetAlertCount, setFleetAlertCount] = useState<number>(0);
 
     // ✅ مسمار 01: منطق المدرسين ديال التطبيقي (Pratique)
     const practicalInstructor = useMemo(() => {
@@ -129,18 +137,100 @@ export default function ManagerTerminal() {
     };
 
     const { 
-    notifications, 
-    unreadCount, 
-    selectedDate: notifSelectedDate, 
-    handleDateChange, 
-    markAllAsRead, 
-    markSingleAsRead, 
-    deleteNotification 
-} = useNotifications(selectedAgency?.name || 'Boudinar');
+        notifications, 
+        unreadCount, 
+        selectedDate: notifSelectedDate, 
+        handleDateChange, 
+        markAllAsRead, 
+        markSingleAsRead, 
+        deleteNotification,
+        fetchNotifications
+    } = useNotifications(selectedAgency?.name || 'Boudinar');
 
-useEffect(() => {
-    setIsMounted(true);
-}, []);
+    // 🚨 حساب عدد تنبيهات السيارات النشطة للوكالة الحالية (يتحدث تلقائياً عند أي Update ويتطفى الأحمر فور معالجته)
+    const refreshFleetAlertStatus = useCallback(async () => {
+        const agencyName = selectedAgency?.name || 'Boudinar';
+        const matchedVehicles = VEHICLE_AGENCY_MAP
+            .filter(item => item.agency.toLowerCase().trim() === agencyName.toLowerCase().trim())
+            .map(item => item.vehicle);
+
+        if (matchedVehicles.length === 0) {
+            setFleetAlertCount(0);
+            return;
+        }
+
+        const [{ data: dbAgencies }, { data: logs = [] }, { data: vids = [] }, { data: docs = [] }] = await Promise.all([
+            supabase.from('agencies').select('*'),
+            supabase.from('vehicle_logs').select('*'),
+            supabase.from('vehicle_vidange').select('*').in('vehicle_name', matchedVehicles),
+            supabase.from('vehicle_documents').select('*').in('vehicle_name', matchedVehicles),
+        ]);
+
+        const mileages: Record<string, number> = {};
+        matchedVehicles.forEach(vName => {
+            const agencyMatch = (dbAgencies || []).find(a =>
+                String(a.name || '').toLowerCase().trim() === agencyName.toLowerCase().trim() ||
+                String(a.name || '').includes(agencyName)
+            );
+            if (agencyMatch && logs) {
+                const logsForAgency = logs.filter((l: any) => l.agence_id === agencyMatch.id);
+                mileages[vName] = logsForAgency.length > 0
+                    ? Math.max(...logsForAgency.map((l: any) => Math.max(Number(l.mileage_end || 0), Number(l.mileage_start || 0))))
+                    : 0;
+            } else {
+                mileages[vName] = 0;
+            }
+        });
+
+        let count = 0;
+        const today = new Date();
+
+        matchedVehicles.forEach(vName => {
+            const vid = (vids || []).find((v: any) => v.vehicle_name === vName);
+            const currentKm = mileages[vName] || 0;
+            if (vid && currentKm > 0 && vid.target_km != null) {
+                const remainingKm = Number(vid.target_km) - currentKm;
+                if (remainingKm <= 500) count += 1;
+            }
+
+            const vehicleDocs = (docs || []).filter((d: any) => d.vehicle_name === vName);
+            vehicleDocs.forEach((d: any) => {
+                if (!d.expiry_date) return;
+                const expDate = new Date(d.expiry_date);
+                const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+                if (diffDays <= 10) count += 1;
+            });
+        });
+
+        setFleetAlertCount(count);
+    }, [selectedAgency?.name]);
+
+    useEffect(() => {
+        setIsMounted(true);
+    }, []);
+
+    useEffect(() => {
+        refreshFleetAlertStatus();
+        const channel = supabase
+            .channel(`fleet-card-glow-${selectedAgency?.name || 'Boudinar'}`)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_vidange' }, () => {
+                refreshFleetAlertStatus();
+                fetchNotifications();
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_documents' }, () => {
+                refreshFleetAlertStatus();
+                fetchNotifications();
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_logs' }, () => {
+                refreshFleetAlertStatus();
+                fetchNotifications();
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [selectedAgency?.name, refreshFleetAlertStatus, fetchNotifications]);
 
     const fetchData = async () => {
         if (!selectedAgency?.id) return; // الحصار الذكي المصلح لعدم الكراش
@@ -530,6 +620,29 @@ useEffect(() => {
                         <span className="flex items-center gap-2">📅 تتبع العطل</span>
                         <Calendar size={16} />
                     </button>
+
+                    {/* 🚨 كارد خفيف كيشعل بالأحمر فوق تسيير مصاريف الصيانة ملي يكون تنبيه وكيطفا فور التحديث */}
+                    {fleetAlertCount > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setActiveStaff('fleet');
+                                setShowNathariSub(false);
+                                setShowHamzaSub(false);
+                                setShowAgenciesMenu(false);
+                            }}
+                            className="w-full flex items-center justify-between px-4 py-2.5 rounded-[18px] bg-rose-600 text-white border border-rose-500 shadow-md shadow-rose-600/30 animate-pulse cursor-pointer transition-all hover:bg-rose-700"
+                        >
+                            <span className="flex items-center gap-2 text-[10px] font-black">
+                                <AlertTriangle size={14} className="shrink-0" />
+                                <span>تنبيه صيانة السيارة</span>
+                            </span>
+                            <span className="bg-white text-rose-600 text-[10px] font-black px-2 py-0.5 rounded-full leading-none">
+                                {fleetAlertCount}
+                            </span>
+                        </button>
+                    )}
+
                     {/* 🚗 تسيير سيارات ومصاريف المدرسة */}
                     <button
                         onClick={() => {
@@ -539,7 +652,14 @@ useEffect(() => {
                             setShowAgenciesMenu(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
-        ${activeStaff === 'fleet' ? 'bg-[#0F5A3E] text-white border-[#0F5A3E] shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'}`}
+                            ${fleetAlertCount > 0
+                                ? activeStaff === 'fleet'
+                                    ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-600/30'
+                                    : 'bg-rose-50 text-rose-700 border-rose-500 shadow-sm shadow-rose-500/20 hover:bg-rose-100'
+                                : activeStaff === 'fleet'
+                                    ? 'bg-[#0F5A3E] text-white border-[#0F5A3E] shadow-lg'
+                                    : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'
+                            }`}
                     >
                         <span className="flex items-center gap-2">  تسيير مصاريف الصيانة للسيارات </span>
                         <Car size={16} />
@@ -893,6 +1013,30 @@ useEffect(() => {
                                 <span className="flex items-center gap-2">📅 تتبع العطل</span>
                                 <Calendar size={16} />
                             </button>
+
+                            {/* 🚨 كارد خفيف كيشعل بالأحمر فوق تسيير مصاريف الصيانة (تلفون) ملي يكون تنبيه وكيطفا فور التحديث */}
+                            {fleetAlertCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setActiveStaff('fleet');
+                                        setShowNathariSub(false);
+                                        setShowHamzaSub(false);
+                                        setShowAgenciesMenu(false);
+                                        setIsSidebarOpen(false);
+                                    }}
+                                    className="w-full flex items-center justify-between px-4 py-2.5 rounded-[18px] bg-rose-600 text-white border border-rose-500 shadow-md shadow-rose-600/30 animate-pulse cursor-pointer transition-all hover:bg-rose-700"
+                                >
+                                    <span className="flex items-center gap-2 text-[10px] font-black">
+                                        <AlertTriangle size={14} className="shrink-0" />
+                                        <span>تنبيه صيانة السيارة</span>
+                                    </span>
+                                    <span className="bg-white text-rose-600 text-[10px] font-black px-2 py-0.5 rounded-full leading-none">
+                                        {fleetAlertCount}
+                                    </span>
+                                </button>
+                            )}
+
                             {/* 🚗 تسيير سيارات ومصاريف المدرسة (تلفون) */}
                             <button
                                 onClick={() => {
@@ -903,7 +1047,14 @@ useEffect(() => {
                                     setIsSidebarOpen(false); // كيسد المينيو فـ التلفون فـ البلاصة
                                 }}
                                 className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
-        ${activeStaff === 'fleet' ? 'bg-[#0F5A3E] text-white border-[#0F5A3E] shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'}`}
+                                    ${fleetAlertCount > 0
+                                        ? activeStaff === 'fleet'
+                                            ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-600/30'
+                                            : 'bg-rose-50 text-rose-700 border-rose-500 shadow-sm shadow-rose-500/20 hover:bg-rose-100'
+                                        : activeStaff === 'fleet'
+                                            ? 'bg-[#0F5A3E] text-white border-[#0F5A3E] shadow-lg'
+                                            : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'
+                                    }`}
                             >
                                 <span className="flex items-center gap-2">  تسيير مصاريف الصيانة للسيارات </span>
                                 <Car size={16} />
@@ -915,7 +1066,7 @@ useEffect(() => {
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
                                     setShowAgenciesMenu(false);
-                                    setIsSidebarOpen(false); // 🟢 المسمار الحاسم: كيسد المنيو فـ التلفون فـ البلاصة باش ما يغطيش الصفحة
+                                    setIsSidebarOpen(false); // 🟢 المسمار الحاسم: كيسد المينيو فـ التلفون فـ البلاصة باش ما يغطيش الصفحة
                                 }}
                                 className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
         ${activeStaff === 'penalties'
@@ -937,12 +1088,12 @@ useEffect(() => {
                                 className={`w-full flex items-center gap-3 p-4 rounded-[25px] border-2 font-black italic transition-all mt-2 text-xs md:text-sm
         ${activeStaff === 'fleetOperations' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
                             >
-                                {/* 🗂️ الـ أَيْقُونَة دِيعْمَا بَايْنَة فـ الـجَنْبْ فـ كَاع الـشَّاشَاتْ */}
+                                {/* 🗂️ الـ أَيْقُونَة دِيعْمَا بَايْنَة فـ الـجَنْبْ فـ كَاع الـشَّاشَاتْ */}
                                 <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-200/50 text-slate-700 shrink-0">
                                     <Car size={16} />
                                 </span>
 
-                                {/* 📝 الـكِتَابَة دَابَا مَأْمَّنَة وغَاتِطْلَعْ فـ الـتِّيلِيفُونْ والـ PC بـزُوجْ بـ تَنَاسُقْ عَالَمِي */}
+                                {/* 📝 الـكِتَابَة دَابَا مَأْمَّنَة وغَاتِطْلَعْ فـ الـتِّيلِيفُونْ والـ PC بـزُوجْ بـ تَنَاسُقْ عَالَمِي */}
                                 <span className="block text-right whitespace-nowrap overflow-hidden text-ellipsis">
                                     طلبات تسليم وارجاع السيارات
                                 </span>

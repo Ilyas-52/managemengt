@@ -120,6 +120,38 @@ export function serializeHeavyExamData(existingNotes: string | null | undefined,
   const jsonStr = JSON.stringify(data);
   return `[EXAM_DATA:${jsonStr}] ${cleanNotes}`.trim();
 }
+export interface TrainingContractData {
+  contractSigned: boolean;
+  trainingCompleted: boolean;
+}
+
+export function parseTrainingContractData(student: any): TrainingContractData {
+  const defaultData: TrainingContractData = {
+    contractSigned: false,
+    trainingCompleted: false,
+  };
+  const sourceText = `${student?.notes || ''} ${student?.pratique_note || ''}`.trim();
+  if (!sourceText) return defaultData;
+  const match = String(sourceText).match(/\[CONTRACT_DATA:({.*?})\]/);
+  if (match) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      return {
+        contractSigned: Boolean(parsed.contractSigned),
+        trainingCompleted: Boolean(parsed.trainingCompleted),
+      };
+    } catch (e) {
+      console.error("Error parsing CONTRACT_DATA:", e);
+    }
+  }
+  return defaultData;
+}
+
+export function serializeTrainingContractData(existingNotes: string | null | undefined, data: TrainingContractData): string {
+  const cleanNotes = (existingNotes || '').replace(/\[CONTRACT_DATA:.*?\]/g, '').trim();
+  const jsonStr = JSON.stringify(data);
+  return `[CONTRACT_DATA:${jsonStr}] ${cleanNotes}`.trim();
+}
 
 function StudentExamCard({
   student,
@@ -503,7 +535,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     paidTimbreIn: 0,
     paidMedicalIn: 0,
     notes: '',
-    status: 'active'
+    status: 'active',
+    contractSigned: false,
+    trainingCompleted: false,
   });
 
   const fetchAgencies = async () => {
@@ -570,7 +604,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       paidTimbreIn: 0,
       paidMedicalIn: 0,
       notes: '',
-      status: 'active'
+      status: 'active',
+      contractSigned: false,
+      trainingCompleted: false,
     });
   };
 
@@ -583,6 +619,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     if (isEditing || isSubmitting.current) return;
     const s = students.find(st => String(st.id) === String(selectedStudentId));
     if (selectedStudentId && s) {
+      const contractData = parseTrainingContractData(s);
       const isHeavy = s.license_type && s.license_type !== 'B';
       setFormData({
         firstName: s.first_name || '',
@@ -612,15 +649,17 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         t4_medical: isHeavy ? "" : (typeof s.t4_medical_paid === 'string' ? s.t4_medical_paid : (s.t4_medical_paid ? "نعم" : "")),
         t5_medical: isHeavy ? "" : (typeof s.t5_medical_paid === 'string' ? s.t5_medical_paid : (s.t5_medical_paid ? "نعم" : "")),
         t6_medical: isHeavy ? "" : (typeof s.t6_medical_paid === 'string' ? s.t6_medical_paid : (s.t6_medical_paid ? "نعم" : "")),
-        pratiqueNote: s.pratique_note || '',
+        pratiqueNote: (s.pratique_note || '').replace(/\[CONTRACT_DATA:.*?\]/g, '').trim(),
         registrationDate: s.registration_date ? s.registration_date.split('T')[0] : '',
         examDate: s.exam_date || '',
         licenseType: s.license_type || 'B',
         trainingLocation: s.license_type === 'A' ? 'YOUNESS' : (s.training_location || 'lboubsi'),
         paidTimbreIn: s.paid_timbre_in || 0,
         paidMedicalIn: s.paid_medical_in || 0,
-        notes: s.notes || '',
-        status: (s as any).status || 'active'
+        notes: (s.notes || '').replace(/\[CONTRACT_DATA:.*?\]/g, '').trim(),
+        status: (s as any).status || 'active',
+        contractSigned: contractData.contractSigned,
+trainingCompleted: contractData.trainingCompleted,
       });
     } else if (!selectedStudentId) {
       resetForm();
@@ -647,12 +686,20 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
     // الجدول الجديد حسب الصنف المختار في الفورم
     const destinationTable = isHeavy ? 'truck_students' : 'students';
+    const rawNotes = isHeavy
+      ? (formData.notes || formData.pratiqueNote || '')
+      : (formData.pratiqueNote || formData.notes || '');
+
+    const mergedNotes = serializeTrainingContractData(rawNotes, {
+      contractSigned: Boolean(formData.contractSigned),
+      trainingCompleted: Boolean(formData.trainingCompleted),
+    });
 
     const payload = destinationTable === 'truck_students' ? {
       first_name: formData.firstName,
       last_name: formData.lastName,
       agence_id: agenceId,
-      notes: formData.notes || formData.pratiqueNote || '',
+      notes: mergedNotes,
       registration_date: formData.registrationDate,
       exam_date: formData.examDate || null,
       license_type: formData.licenseType,
@@ -703,7 +750,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       t4_medical_paid: formData.t4_medical || null,
       t5_medical_paid: formData.t5_medical || null,
       t6_medical_paid: formData.t6_medical || null,
-      pratique_note: formData.pratiqueNote || formData.notes || '',
+      pratique_note: mergedNotes,
       registration_date: formData.registrationDate,
       exam_date: formData.examDate || null,
       status: formData.status || 'active'
