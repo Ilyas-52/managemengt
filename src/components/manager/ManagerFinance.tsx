@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle, Timer, Wallet, TrendingUp, FolderArchive, CheckCircle2, Calendar, FileText } from 'lucide-react';
 
 import { Student, Agency } from '@/types/dashboard';
@@ -16,14 +16,61 @@ interface Props {
     selectedAgency?: Agency | null;
 }
 
+const AVAILABLE_YEARS = [2026, 2027] as const;
+type SelectedYear = (typeof AVAILABLE_YEARS)[number];
+
+const getStudentYear = (s: Student): number | null => {
+    const rawDate = s.registration_date || s.created_at;
+    if (!rawDate) return null;
+    const d = new Date(rawDate);
+    if (isNaN(d.getTime())) return null;
+    return d.getFullYear();
+};
+
+const getStudentPaidAmount = (s: Student): number => {
+    return (
+        (s.tranche_1 || 0) +
+        (s.tranche_2 || 0) +
+        (s.tranche_3 || 0) +
+        (s.tranche_4 || 0) +
+        (s.tranche_5 || 0) +
+        (s.tranche_6 || 0)
+    );
+};
+
 export default function ManagerFinance({
     filteredStudents,
-    financialStats,
     highlightedName = null,
     highlightExpiry = 0,
     selectedAgency
 }: Props) {
     const [showDoctorModal, setShowDoctorModal] = useState(false);
+
+    const [selectedYear, setSelectedYear] = useState<SelectedYear>(() => {
+        const currentYr = new Date().getFullYear();
+        return currentYr >= 2027 ? 2027 : 2026;
+    });
+
+    // فقط المترشحون المسجلون في السنة المختارة (2026 أو 2027)
+    // وأي دفعة إضافية يؤديها مترشح مسجل في 2026 خلال 2027 تبقى محسوبة في ملفه ضمن 2026 ولا تدخل في إحصائيات 2027
+    const yearStudents = useMemo(() => {
+        return filteredStudents.filter((s) => getStudentYear(s) === selectedYear);
+    }, [filteredStudents, selectedYear]);
+
+    const yearFinancialStats = useMemo(() => {
+        return yearStudents.reduce(
+            (acc, s) => {
+                const totalPrice = Number(s.total_price || 0);
+                const paid = Number(getStudentPaidAmount(s));
+                const rest = Math.max(0, totalPrice - paid);
+                acc.totalRevenue += totalPrice;
+                acc.totalCollected += paid;
+                acc.totalOutstanding += rest;
+                return acc;
+            },
+            { totalRevenue: 0, totalCollected: 0, totalOutstanding: 0 }
+        );
+    }, [yearStudents]);
 
     const matchDoctor = (dbValue: any, targetDoctor: string) => {
         if (typeof dbValue !== 'string') return false;
@@ -89,7 +136,7 @@ export default function ManagerFinance({
         const printWindow = iframe.contentWindow;
         if (!printWindow) return;
 
-        const matchingStudents = filteredStudents.filter(s => {
+        const matchingStudents = yearStudents.filter(s => {
             const isB = !s.license_type || s.license_type === 'B' || s.licenseType === 'B';
             if (!isB) return false;
             return matchDoctor(s.t1_medical_paid, doctorName) ||
@@ -119,7 +166,7 @@ export default function ManagerFinance({
         printWindow.document.write(`
             <html dir="rtl">
             <head>
-                <title>تقرير الفحص الطبي - ${doctorName}</title>
+                <title>تقرير الفحص الطبي - ${doctorName} (${selectedYear})</title>
                 <style>
                     @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
                     @page { size: A4 portrait; margin: 20mm; }
@@ -145,7 +192,7 @@ export default function ManagerFinance({
             </head>
             <body>
                 <div class="header">
-                    <h1>تقرير الفحص الطبي الخاص بـ: ${doctorName}</h1>
+                    <h1>تقرير الفحص الطبي الخاص بـ: ${doctorName} (${selectedYear})</h1>
                     <p>قائمة المترشحين المسجلين بـ رخصة السياقة من الصنف (B)</p>
                     <div class="agency-badge">${agencyName}</div>
                 </div>
@@ -165,7 +212,7 @@ export default function ManagerFinance({
                     ${matchingStudents.length > 0 ? `
                     <tfoot>
                         <tr style="background-color: #f1f5f9; font-weight: 900; font-size: 14px;">
-                            <td colspan="3" style="text-align: right; padding-right: 15px; color: #1e293b;">المجموع الكلي:</td>
+                            <td colspan="3" style="text-align: right; padding-right: 15px; color: #1e3a8b;">المجموع الكلي:</td>
                             <td style="color: #1e3a8a; text-align: center;">${matchingStudents.length * 100} DH</td>
                         </tr>
                     </tfoot>
@@ -201,14 +248,14 @@ export default function ManagerFinance({
         const printWindow = iframe.contentWindow;
         if (!printWindow) return;
 
-        const targetStudents = filteredStudents.filter(s => {
+        const targetStudents = yearStudents.filter(s => {
             const sType = s.license_type || s.licenseType || 'B';
             return s.status === 'archived' && String(sType).trim().toUpperCase() === 'B';
         });
 
         const rows = targetStudents.map((s, index) => {
             const name = `${s.first_name} ${s.last_name}`;
-            const paid = (s.tranche_1 || 0) + (s.tranche_2 || 0) + (s.tranche_3 || 0) + (s.tranche_4 || 0) + (s.tranche_5 || 0) + (s.tranche_6 || 0);
+            const paid = getStudentPaidAmount(s);
             const rest = (s.total_price || 0) - paid;
 
             const result = (window as any).examResults?.find((r: any) => r.student_name === name) || {};
@@ -240,7 +287,7 @@ export default function ManagerFinance({
         printWindow.document.write(`
             <html dir="rtl">
             <head>
-                <title>أرشيف الناجحين - صنف (B)</title>
+                <title>أرشيف الناجحين - صنف (B) - ${selectedYear}</title>
                 <style>
                     @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
                     
@@ -278,7 +325,7 @@ export default function ManagerFinance({
             </head>
             <body>
                 <div class="header">
-                    <h1>🗂️ أرشيف المترشحين - صنف B (السيارات)</h1>
+                    <h1>🗂️ أرشيف المترشحين - صنف B (السيارات) — سنة ${selectedYear}</h1>
                     <div class="agency-badge">${agencyName}</div>
                 </div>
 
@@ -318,7 +365,7 @@ export default function ManagerFinance({
         printWindow.document.close();
     };
 
-    const activeStudentsOnly = filteredStudents.filter(s => s.status !== 'archived');
+    const activeStudentsOnly = yearStudents.filter(s => s.status !== 'archived');
 
     return (
         <div className="px-2 lg:px-8 space-y-8 font-black italic uppercase tracking-tighter" dir="rtl">
@@ -330,7 +377,28 @@ export default function ManagerFinance({
                     <p className="text-[10px] text-slate-400 mt-1 font-bold">طباعة تقارير الفحص الطبي وتتبع أطباء المترشحين واستخراج أرشيف الأصناف</p>
                 </div>
 
-                <div className="flex items-center gap-3 relative">
+                <div className="flex flex-wrap items-center gap-3 relative">
+                    {/* مقسم السنوات (2026 / 2027): كل سنة كتحسب غير مسجليها، والدفعات اللاحقة كتبقى محسوبة فـ سنة التسجيل */}
+                    <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 not-italic">
+                        {AVAILABLE_YEARS.map((yr) => {
+                            const isSelected = selectedYear === yr;
+                            return (
+                                <button
+                                    key={yr}
+                                    type="button"
+                                    onClick={() => setSelectedYear(yr)}
+                                    className={`px-3.5 h-9 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                                        isSelected
+                                            ? 'bg-slate-900 text-white shadow-sm'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    {yr}
+                                </button>
+                            );
+                        })}
+                    </div>
+
                     <div className="relative">
                         <button
                             type="button"
@@ -338,7 +406,7 @@ export default function ManagerFinance({
                             className="h-11 px-6 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black shadow-lg transition-all flex items-center gap-2 border-none cursor-pointer"
                         >
                             <FolderArchive size={16} />
-                            <span>🗂️ استخراج أرشيف صنف B</span>
+                            <span>🗂️ استخراج أرشيف صنف B ({selectedYear})</span>
                         </button>
                     </div>
 
@@ -357,8 +425,8 @@ export default function ManagerFinance({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white border-2 border-slate-100 rounded-[25px] p-5 flex items-center justify-between shadow-sm">
                     <div>
-                        <p className="text-[9px] text-slate-400">المداخيل الإجمالية</p>
-                        <h2 className="text-xl text-slate-900 leading-none">{financialStats?.totalRevenue || 0} DH</h2>
+                        <p className="text-[9px] text-slate-400">المداخيل الإجمالية ({selectedYear})</p>
+                        <h2 className="text-xl text-slate-900 leading-none">{yearFinancialStats.totalRevenue} DH</h2>
                     </div>
                     <div className="bg-slate-100 p-2 rounded-xl">
                         <TrendingUp size={20} className="text-slate-900" />
@@ -366,8 +434,8 @@ export default function ManagerFinance({
                 </div>
                 <div className="bg-white border-2 border-emerald-100 rounded-[25px] p-5 flex items-center justify-between shadow-sm">
                     <div>
-                        <p className="text-[9px] text-emerald-600 uppercase tracking-widest">المبلغ المستخلص</p>
-                        <h2 className="text-xl text-emerald-600 leading-none">{financialStats?.totalCollected || 0} DH</h2>
+                        <p className="text-[9px] text-emerald-600 uppercase tracking-widest">المبلغ المستخلص ({selectedYear})</p>
+                        <h2 className="text-xl text-emerald-600 leading-none">{yearFinancialStats.totalCollected} DH</h2>
                     </div>
                     <div className="bg-emerald-50 p-2 rounded-xl">
                         <Wallet size={20} className="text-emerald-500" />
@@ -375,8 +443,8 @@ export default function ManagerFinance({
                 </div>
                 <div className="bg-white border-2 border-rose-100 rounded-[25px] p-5 flex items-center justify-between shadow-sm text-rose-600">
                     <div>
-                        <p className="text-[9px] text-slate-400">الديون العالقة</p>
-                        <h2 className="text-xl leading-none">{financialStats?.totalOutstanding || 0} DH</h2>
+                        <p className="text-[9px] text-slate-400">الديون العالقة ({selectedYear})</p>
+                        <h2 className="text-xl leading-none">{yearFinancialStats.totalOutstanding} DH</h2>
                     </div>
                     <div className="bg-rose-50 p-2 rounded-xl">
                         <AlertTriangle size={20} />
@@ -387,7 +455,7 @@ export default function ManagerFinance({
             {/* 📱 نسخة التليفون: Cards */}
             <div className="grid grid-cols-1 gap-6 sm:hidden" dir="rtl">
                 {activeStudentsOnly.map(s => {
-                    const paid = (s.tranche_1 || 0) + (s.tranche_2 || 0) + (s.tranche_3 || 0) + (s.tranche_4 || 0) + (s.tranche_5 || 0) + (s.tranche_6 || 0);
+                    const paid = getStudentPaidAmount(s);
                     const rest = (s.total_price || 0) - paid;
                     const hasExam = s.exam_date && s.exam_date !== '';
                     const totalTimbre = (s.t1_timbre_amount || 0) + (s.t2_timbre_amount || 0) + (s.t3_timbre_amount || 0) + (s.t4_timbre_amount || 0) + (s.t5_timbre_amount || 0) + (s.t6_timbre_amount || 0);
@@ -525,7 +593,7 @@ export default function ManagerFinance({
                         </thead>
                         <tbody className="divide-y divide-slate-50">
                             {activeStudentsOnly.map(s => {
-                                const paid = (s.tranche_1 || 0) + (s.tranche_2 || 0) + (s.tranche_3 || 0) + (s.tranche_4 || 0) + (s.tranche_5 || 0) + (s.tranche_6 || 0);
+                                const paid = getStudentPaidAmount(s);
                                 const rest = (s.total_price || 0) - paid;
                                 const needsWarning = s.exam_date && rest > 0;
                                 const totalTimbre = (s.t1_timbre_amount || 0) + (s.t2_timbre_amount || 0) + (s.t3_timbre_amount || 0) + (s.t4_timbre_amount || 0) + (s.t5_timbre_amount || 0) + (s.t6_timbre_amount || 0);
@@ -674,12 +742,12 @@ export default function ManagerFinance({
                     <div className="bg-white rounded-[35px] border-2 border-slate-900 p-8 w-full max-w-[400px] shadow-2xl space-y-6 text-right animate-in zoom-in-95 duration-200">
                         <div>
                             <h3 className="text-xl text-slate-900 font-black leading-none">تقرير الفحص الطبي</h3>
-                            <p className="text-[10px] text-slate-400 mt-1.5 font-bold">اختر طبيباً لإنشاء تقرير الفحص الطبي للمترشحين (الصنف B)</p>
+                            <p className="text-[10px] text-slate-400 mt-1.5 font-bold">اختر طبيباً لإنشاء تقرير الفحص الطبي للمترشحين (الصنف B — {selectedYear})</p>
                         </div>
 
                         <div className="space-y-3">
                             {['د. إكرام', 'د. نبيل', 'د. جمعة'].map(doc => {
-                                const count = filteredStudents.filter(s => {
+                                const count = yearStudents.filter(s => {
                                     const isB = !s.license_type || s.license_type === 'B' || s.licenseType === 'B';
                                     if (!isB) return false;
                                     return s.t1_medical_paid === doc ||
