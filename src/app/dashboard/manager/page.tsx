@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
-import NotificationDropdown, { Notification } from '@/components/NotificationDropdown';
+import NotificationDropdown from '@/components/NotificationDropdown';
 import { useNotifications } from '@/hooks/useNotifications';
 import ManagerGPRS from '@/components/manager/ManagerGPRS';
 import ManagerTrucks from '@/components/manager/ManagerTrucks';
-import { Search, ShieldCheck, Clock, Truck, Scale, Menu, X, Calendar, ClipboardCheck, Wallet, Car, GraduationCap, Coins, ChevronDown, Gauge, FileText, LogOut, AlertTriangle } from 'lucide-react';
+import { Search, ShieldCheck, Clock, Scale, Menu, X, Calendar, Car, ChevronDown, Gauge, LogOut, AlertTriangle } from 'lucide-react';
 
 // استيراد الشقوف
 import ManagerFinance from '@/components/manager/ManagerFinance';
@@ -19,11 +19,12 @@ import HolidaysTracker from '@/components/manager/HolidaysTracker';
 import ManagerFleet from '@/components/manager/ManagerFleet';
 import ManagerPenalties from '@/components/manager/ManagerPenalties';
 import dynamic from 'next/dynamic';
-import { useRef } from 'react';
 import { Agency, Student, ScheduleData, ExamResult, AttendanceRecord, CashRecord, VehicleLog } from '@/types/dashboard';
 import ManagerExtraHours from '@/components/manager/ManagerExtraHours';
 
-// ✅ المسمار الحقيقي: شحن الصفحة فقط فالمتصفح وبلا SSR
+const INCOME_START_DATE = '2026-12-12';
+
+// شحن صفحة الأرشيف فقط فالمتصفح وبلا SSR
 const GlobalReports = dynamic(() => import('@/components/manager/GlobalReports'), {
     ssr: false,
     loading: () => <div className="p-20 text-center font-black animate-pulse text-slate-300">جاري تحميل نظام الأرشيف...</div>
@@ -36,21 +37,34 @@ const VEHICLE_AGENCY_MAP: { vehicle: string; agency: string }[] = [
     { vehicle: 'Dacia Sandero', agency: 'Azghar' },
 ];
 
+type FleetAlertItem = {
+    id: string;
+    vehicleName: string;
+    agencyName: string;
+    kind: 'vidange' | 'document';
+    title: string;
+    message: string;
+    severity: 'danger' | 'warning';
+};
+
 const getMonday = (date: string | Date) => {
-    const d = new Date(date);
+    const d = typeof date === 'string'
+        ? (() => {
+            const [y, m, day] = date.split('-').map(Number);
+            return new Date(y, m - 1, day);
+        })()
+        : new Date(date);
+
     const day = d.getDay(); // 0 للأحد، 1 للاثنين ... 6 للسبت
 
-    // 🚀 اللوجيك الجديد: السبت كيرجع لور، والأحد كيزيد لـ القدام
     if (day === 0) {
-        // الأحد بوحدو اللي كيزيد نهار باش يبدأ سيمانة جديدة (الاثنين الجاي)
         d.setDate(d.getDate() + 1);
     } else {
-        // السبت (6) ووسط السيمانة (1-5) كيرجعوا للاثنين ديال هاد السيمانة
         const diff = d.getDate() - day + 1;
         d.setDate(diff);
     }
 
-    return d.toISOString().split('T')[0];
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
 const days = [
@@ -62,7 +76,6 @@ const days = [
     { id: 'saturday', label: 'السبت' }
 ];
 
-// ✅ Helper: Read persisted dashboard state from localStorage safely
 const readPersistedState = () => {
     try {
         const raw = typeof window !== 'undefined' ? window.localStorage.getItem('mgr_dashboard_state') : null;
@@ -70,7 +83,6 @@ const readPersistedState = () => {
     } catch { return {}; }
 };
 
-// ✅ Helper: Write state to localStorage
 const writePersistedState = (patch: Record<string, any>) => {
     try {
         const current = readPersistedState();
@@ -83,13 +95,13 @@ export default function ManagerTerminal() {
     const [activeStaff, setActiveStaff] = useState<string | null>(() => readPersistedState().activeStaff ?? null);
     const [activeSubTab, setActiveSubTab] = useState<string>(() => readPersistedState().activeSubTab ?? 'emploi');
     const [isIntroLoading, setIsIntroLoading] = useState(true);
+    void loading;
+    void isIntroLoading;
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [showHamzaSub, setShowHamzaSub] = useState(false);
     const [activeNathariTab, setActiveNathariTab] = useState<string>(() => readPersistedState().activeNathariTab ?? 'auto');
     const [showNathariSub, setShowNathariSub] = useState(false);
-    const [showExamsSubMenu, setShowExamsSubMenu] = useState(false);
     const [showAgenciesMenu, setShowAgenciesMenu] = useState(false);
-    // ✅ NEW: Tracks which agency folder is expanded (can differ from selectedAgency — allows collapsing)
     const [expandedAgencyId, setExpandedAgencyId] = useState<string | null>(() => readPersistedState().expandedAgencyId ?? null);
 
     const [students, setStudents] = useState<Student[]>([]);
@@ -105,25 +117,25 @@ export default function ManagerTerminal() {
     const lastFetchedAgencyId = useRef<string | null>(null);
     const [isMounted, setIsMounted] = useState(false);
     const [agencies, setAgencies] = useState<Agency[]>([]);
-    // Bootstrap selectedAgency from persisted state — will be replaced with full object once agencies load
     const [selectedAgency, setSelectedAgency] = useState<Agency | null>(() => readPersistedState().selectedAgency ?? null);
     const [fleetAlertCount, setFleetAlertCount] = useState<number>(0);
+    const [fleetAlerts, setFleetAlerts] = useState<FleetAlertItem[]>([]);
+    const [showFleetAlertsBanner, setShowFleetAlertsBanner] = useState<boolean>(true);
 
-    // ✅ مسمار 01: منطق المدرسين ديال التطبيقي (Pratique)
     const practicalInstructor = useMemo(() => {
         const agencyName = (selectedAgency?.name || '').toUpperCase();
         if (agencyName === 'KRONA') return 'Bilal';
         if (agencyName === 'AZGHAR') return 'Ismail';
         if (agencyName === 'TAZAGHINE') return 'Belkassmi';
-        return 'Hamza'; // Default لـ Boudinar وأي وكالة أخرى
+        return 'Hamza';
     }, [selectedAgency]);
 
     const theoreticalInstructor = useMemo(() => {
         const agencyName = (selectedAgency?.name || '').toUpperCase();
         if (agencyName === 'KRONA') return 'Mohammed';
         if (agencyName === 'AZGHAR') return 'Brahim';
-        if (agencyName === 'TAZAGHINE') return 'Zakaria/Wafae'; // ركز فـ هاد السمية خاصها تكون مطابقة للي فـ الداتابيز
-        return 'Youssef'; // Default لـ Boudinar
+        if (agencyName === 'TAZAGHINE') return 'Zakaria/Wafae';
+        return 'Youssef';
     }, [selectedAgency]);
 
     const handleLogout = async () => {
@@ -136,41 +148,38 @@ export default function ManagerTerminal() {
         }
     };
 
-    const { 
-        notifications, 
-        unreadCount, 
-        selectedDate: notifSelectedDate, 
-        handleDateChange, 
-        markAllAsRead, 
-        markSingleAsRead, 
+    const {
+        notifications,
+        unreadCount,
+        selectedDate: notifSelectedDate,
+        handleDateChange,
+        markAllAsRead,
+        markSingleAsRead,
         deleteNotification,
         fetchNotifications
     } = useNotifications(selectedAgency?.name || 'Boudinar');
 
-    // 🚨 حساب عدد تنبيهات السيارات النشطة للوكالة الحالية (يتحدث تلقائياً عند أي Update ويتطفى الأحمر فور معالجته)
     const refreshFleetAlertStatus = useCallback(async () => {
-        const agencyName = selectedAgency?.name || 'Boudinar';
-        const matchedVehicles = VEHICLE_AGENCY_MAP
-            .filter(item => item.agency.toLowerCase().trim() === agencyName.toLowerCase().trim())
-            .map(item => item.vehicle);
+        const allVehicles = VEHICLE_AGENCY_MAP.map(item => item.vehicle);
 
-        if (matchedVehicles.length === 0) {
+        if (allVehicles.length === 0) {
             setFleetAlertCount(0);
+            setFleetAlerts([]);
             return;
         }
 
         const [{ data: dbAgencies }, { data: logs = [] }, { data: vids = [] }, { data: docs = [] }] = await Promise.all([
             supabase.from('agencies').select('*'),
             supabase.from('vehicle_logs').select('*'),
-            supabase.from('vehicle_vidange').select('*').in('vehicle_name', matchedVehicles),
-            supabase.from('vehicle_documents').select('*').in('vehicle_name', matchedVehicles),
+            supabase.from('vehicle_vidange').select('*').in('vehicle_name', allVehicles),
+            supabase.from('vehicle_documents').select('*').in('vehicle_name', allVehicles),
         ]);
 
         const mileages: Record<string, number> = {};
-        matchedVehicles.forEach(vName => {
-            const agencyMatch = (dbAgencies || []).find(a =>
+        VEHICLE_AGENCY_MAP.forEach(({ vehicle: vName, agency: agencyName }) => {
+            const agencyMatch = (dbAgencies || []).find((a: any) =>
                 String(a.name || '').toLowerCase().trim() === agencyName.toLowerCase().trim() ||
-                String(a.name || '').includes(agencyName)
+                String(a.name || '').toLowerCase().includes(agencyName.toLowerCase())
             );
             if (agencyMatch && logs) {
                 const logsForAgency = logs.filter((l: any) => l.agence_id === agencyMatch.id);
@@ -182,28 +191,62 @@ export default function ManagerTerminal() {
             }
         });
 
-        let count = 0;
+        const alertsList: FleetAlertItem[] = [];
         const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
-        matchedVehicles.forEach(vName => {
+        VEHICLE_AGENCY_MAP.forEach(({ vehicle: vName, agency: agencyName }) => {
+            const agencyDisplay = agencyName === 'Boudinar' ? 'بودينار' : agencyName;
+
             const vid = (vids || []).find((v: any) => v.vehicle_name === vName);
             const currentKm = mileages[vName] || 0;
             if (vid && currentKm > 0 && vid.target_km != null) {
                 const remainingKm = Number(vid.target_km) - currentKm;
-                if (remainingKm <= 500) count += 1;
+                if (remainingKm <= 500) {
+                    const isOverdue = remainingKm < 0;
+                    alertsList.push({
+                        id: `vid-${agencyName}-${vName}-${vid.id ?? remainingKm}`,
+                        vehicleName: vName,
+                        agencyName: agencyDisplay,
+                        kind: 'vidange',
+                        title: `فيدونج — ${vName} (${agencyDisplay})`,
+                        message: isOverdue
+                            ? `تجاوزت موعد الفيدونج بـ ${Math.abs(remainingKm).toLocaleString()} كلم (الحالي: ${currentKm.toLocaleString()} كلم / المستهدف: ${Number(vid.target_km).toLocaleString()} كلم)`
+                            : `باقي ${remainingKm.toLocaleString()} كلم على موعد الفيدونج (الحالي: ${currentKm.toLocaleString()} كلم / المستهدف: ${Number(vid.target_km).toLocaleString()} كلم)`,
+                        severity: remainingKm <= 150 ? 'danger' : 'warning',
+                    });
+                }
             }
 
             const vehicleDocs = (docs || []).filter((d: any) => d.vehicle_name === vName);
-            vehicleDocs.forEach((d: any) => {
+            vehicleDocs.forEach((d: any, idx: number) => {
                 if (!d.expiry_date) return;
                 const expDate = new Date(d.expiry_date);
+                expDate.setHours(0, 0, 0, 0);
                 const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-                if (diffDays <= 10) count += 1;
+                if (diffDays <= 10) {
+                    const docLabel = d.document_type || d.doc_type || d.title || d.name || 'وثيقة السيارة';
+                    const isExpired = diffDays < 0;
+                    alertsList.push({
+                        id: `doc-${agencyName}-${vName}-${d.id ?? docLabel}-${idx}`,
+                        vehicleName: vName,
+                        agencyName: agencyDisplay,
+                        kind: 'document',
+                        title: `${docLabel} — ${vName} (${agencyDisplay})`,
+                        message: isExpired
+                            ? `منتهية الصلاحية منذ ${Math.abs(diffDays)} ${Math.abs(diffDays) === 1 ? 'يوم' : 'أيام'} (${d.expiry_date})`
+                            : diffDays === 0
+                                ? `تنتهي صلاحيتها اليوم (${d.expiry_date})`
+                                : `باقي ${diffDays} ${diffDays === 1 ? 'يوم' : 'أيام'} على انتهاء الصلاحية (${d.expiry_date})`,
+                        severity: diffDays <= 3 ? 'danger' : 'warning',
+                    });
+                }
             });
         });
 
-        setFleetAlertCount(count);
-    }, [selectedAgency?.name]);
+        setFleetAlerts(alertsList);
+        setFleetAlertCount(alertsList.length);
+    }, []);
 
     useEffect(() => {
         setIsMounted(true);
@@ -211,8 +254,9 @@ export default function ManagerTerminal() {
 
     useEffect(() => {
         refreshFleetAlertStatus();
+
         const channel = supabase
-            .channel(`fleet-card-glow-${selectedAgency?.name || 'Boudinar'}`)
+            .channel('fleet-all-agencies-alerts-realtime')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_vidange' }, () => {
                 refreshFleetAlertStatus();
                 fetchNotifications();
@@ -225,20 +269,22 @@ export default function ManagerTerminal() {
                 refreshFleetAlertStatus();
                 fetchNotifications();
             })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'fleet_operations' }, () => {
+                refreshFleetAlertStatus();
+            })
             .subscribe();
 
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [selectedAgency?.name, refreshFleetAlertStatus, fetchNotifications]);
+    }, [refreshFleetAlertStatus, fetchNotifications]);
 
-    const fetchData = async () => {
-        if (!selectedAgency?.id) return; // الحصار الذكي المصلح لعدم الكراش
+    const fetchData = useCallback(async () => {
+        if (!selectedAgency?.id) return;
         try {
             setLoading(true);
             const mondayStr = getMonday(selectedDate);
 
-            // 1️⃣ جلب التلاميذ - هادي ناضية
             const { data: st, error: stErr } = await supabase
                 .from('students')
                 .select('*')
@@ -248,8 +294,6 @@ export default function ManagerTerminal() {
             if (stErr) throw stErr;
             if (st) setStudents(st);
 
-            // 2️⃣ جلب الجدول الزمني (النسخة القارة Master Template)
-            // ✅ مسمار الذكاء: كنجيبو السكاجول إيلا تبدلات الوكالة أوباقي ماعمرش ف الـ State كاع
             if (lastFetchedAgencyId.current !== selectedAgency.id || !hamzaSchedule) {
                 const { data: sched } = await supabase
                     .from('weekly_schedules')
@@ -274,19 +318,16 @@ export default function ManagerTerminal() {
                 lastFetchedAgencyId.current = selectedAgency.id;
             }
 
-            // 3️⃣ جلب نتائج الامتحانات
             const { data: res } = await supabase
                 .from('exam_results')
                 .select('*')
                 .eq('agence_id', selectedAgency.id);
 
-            // 4️⃣ جلب الحضور
             const { data: att } = await supabase
                 .from('lesson_attendance')
                 .select('*')
                 .eq('agence_id', selectedAgency.id);
 
-            // 5️⃣ جلب مصاريف السيارة
             const { data: vLog } = await supabase
                 .from('vehicle_logs')
                 .select('*')
@@ -294,26 +335,32 @@ export default function ManagerTerminal() {
                 .eq('week_start_date', mondayStr)
                 .maybeSingle();
 
-            // 6️⃣ جلب الكاش (Petty Cash)
             const { data: pCash } = await supabase
                 .from('petty_cash_ledger')
                 .select('*')
                 .eq('agence_id', selectedAgency.id)
                 .order('created_at', { ascending: false });
 
-            // 7️⃣ تحديث الـ State (كولشي كيعمر دقة وحدة)
             if (pCash) {
-                const currentWeekEntries = pCash.filter(e => e.week_start_date === mondayStr);
+                const eligibleEntries = pCash.filter((entry: CashRecord) => {
+                    if (entry.type !== 'recette') return false;
+                    const entryDate = entry.created_at ? entry.created_at.split('T')[0] : '';
+                    const weekDateVal = entry.week_start_date || '';
+                    return entryDate >= INCOME_START_DATE || weekDateVal >= INCOME_START_DATE;
+                });
+
+                const currentWeekEntries = eligibleEntries.filter(e => e.week_start_date === mondayStr);
                 setHamzaLedger(currentWeekEntries);
 
-                const prevBal = pCash
+                const prevBal = eligibleEntries
                     .filter(e => e.week_start_date && e.week_start_date < mondayStr)
-                    .reduce((acc, entry) => entry.type === 'recette' ? acc + entry.amount : acc - entry.amount, 0);
+                    .reduce((acc, entry) => acc + (Number(entry.amount) || 0), 0);
                 setPreviousBalance(prevBal);
 
-                const bal = pCash.reduce((acc: number, curr: CashRecord) =>
-                    curr.type === 'recette' ? acc + curr.amount : acc - curr.amount, 0
-                ) || 0;
+                const bal = eligibleEntries.reduce(
+                    (acc: number, curr: CashRecord) => acc + (Number(curr.amount) || 0),
+                    0
+                );
 
                 setHamzaLogistics({
                     balance: bal,
@@ -342,9 +389,8 @@ export default function ManagerTerminal() {
         } finally {
             setLoading(false);
         }
-    };
-    // 1️⃣ المسمار الأول: جلب الوكالات (هادي ناضية)
-    // 1️⃣ جلب الوكالات من الداتابيز عند أول دخول وتثبيت بودينار كـ اختيار بدئي ذكي
+    }, [selectedAgency?.id, selectedDate, hamzaSchedule]);
+
     useEffect(() => {
         const fetchAgencies = async () => {
             const { data } = await supabase.from('agencies').select('*');
@@ -352,18 +398,16 @@ export default function ManagerTerminal() {
                 setAgencies(data);
 
                 const persisted = readPersistedState();
-                // إذا كان هناك وكالة مخزنة سابقاً في الـ localStorage ولها وجود حقيقي
                 if (persisted.selectedAgency?.id) {
                     const match = data.find((a: any) => a.id === persisted.selectedAgency.id);
                     if (match) {
                         setSelectedAgency(match);
                         setExpandedAgencyId(persisted.expandedAgencyId ?? null);
-                        setIsIntroLoading(false); // نطلق التحميل فوراً
+                        setIsIntroLoading(false);
                         return;
                     }
                 }
 
-                // fallback ذكي: يفتش على بودينار بالاسم ويعينها كـ Default بلا تبلبوك
                 const boudinarMatch = data.find((a: any) => a.name.includes('Boudinar') || a.name.includes('بودينار'));
                 setSelectedAgency(boudinarMatch || data[0]);
             }
@@ -372,14 +416,12 @@ export default function ManagerTerminal() {
         fetchAgencies();
     }, []);
 
-    // 2️⃣ جلب الداتا (التحكم السريع): تفعيل الـ Fetch بمجرد شحن الـ selectedAgency بلا سباق وقت
     useEffect(() => {
         if (!isIntroLoading && selectedAgency?.id) {
             fetchData();
         }
-    }, [selectedDate, isIntroLoading, selectedAgency?.id]); // الاعتماد على الـ id لمنع الـ Loops
+    }, [selectedDate, isIntroLoading, selectedAgency?.id, fetchData]);
 
-    // 3️⃣ حفظ الحالة في الـ localStorage والـ History بذكاء وبلا تكرار وثقل
     useEffect(() => {
         if (isIntroLoading || !selectedAgency) return;
 
@@ -392,16 +434,13 @@ export default function ManagerTerminal() {
         };
         writePersistedState(state);
 
-        // مسمار الأمان: كنسجلو فـ الـ History غير إيلا تبدلات الصفحة الحقيقية ماشي غي فتح المينيو
         const historyState = { activeStaff, activeSubTab, activeNathariTab, agencyId: selectedAgency.id, expandedAgencyId };
 
-        // منع الـ Push العشوائي إذا كانت الحالة متطابقة تماماً لتخفيف التلفون 100%
         if (window.history.state?.agencyId !== selectedAgency.id || window.history.state?.activeSubTab !== activeSubTab) {
             window.history.pushState(historyState, '');
         }
-    }, [activeStaff, activeSubTab, activeNathariTab, selectedAgency?.id, expandedAgencyId, isIntroLoading]);
+    }, [activeStaff, activeSubTab, activeNathariTab, selectedAgency, expandedAgencyId, isIntroLoading]);
 
-    // 4️⃣ الاستماع لـ سهم الرجوع (الخلف) وتحديث الواجهة بسلاسة
     useEffect(() => {
         const handlePopState = (e: PopStateEvent) => {
             const s = e.state;
@@ -440,7 +479,6 @@ export default function ManagerTerminal() {
         });
     }, [students, searchTerm]);
 
-
     if (!isMounted) {
         return (
             <div className="min-h-screen bg-slate-100 flex items-center justify-center text-slate-900 font-black">
@@ -457,7 +495,6 @@ export default function ManagerTerminal() {
                 <h1 className="text-3xl text-[#0F5A3E] mb-6 italic font-black tracking-tighter leading-none">Younnes<br />.BO</h1>
 
                 <div className="mb-8 space-y-4">
-                    {/* 1. 🏢 المدرسة (Collapsible Agency Selector) */}
                     <div>
                         <button
                             onClick={() => setShowAgenciesMenu(!showAgenciesMenu)}
@@ -472,7 +509,6 @@ export default function ManagerTerminal() {
                                     <div key={agency.id} className="flex flex-col gap-1">
                                         <button
                                             onClick={() => {
-                                                // ✅ Toggle: clicking the same agency again collapses it
                                                 if (expandedAgencyId === agency.id) {
                                                     setExpandedAgencyId(null);
                                                     setShowNathariSub(false);
@@ -492,11 +528,8 @@ export default function ManagerTerminal() {
                                             <ChevronDown size={12} className={`transition-transform duration-300 ${expandedAgencyId === agency.id ? 'rotate-180' : ''}`} />
                                         </button>
 
-                                        {/* Dropdown Folders ONLY for the expanded agency */}
                                         {expandedAgencyId === agency.id && (
                                             <div className="mr-4 pr-4 border-r-2 border-slate-200 flex flex-col gap-2 py-2">
-
-                                                {/* A. 📝 النظري */}
                                                 <div className="space-y-1">
                                                     <button
                                                         onClick={() => {
@@ -526,7 +559,6 @@ export default function ManagerTerminal() {
                                                     )}
                                                 </div>
 
-                                                {/* B. 🏎️ التطبيقي */}
                                                 <div className="space-y-1">
                                                     <button
                                                         onClick={() => {
@@ -562,7 +594,6 @@ export default function ManagerTerminal() {
                                                         </div>
                                                     )}
                                                 </div>
-
                                             </div>
                                         )}
                                     </div>
@@ -571,7 +602,6 @@ export default function ManagerTerminal() {
                         )}
                     </div>
 
-                    {/* 2. 🚛 امتحانات الوزن الثقيل (Global Master Tracking) */}
                     <button
                         onClick={() => {
                             const boudinar = agencies.find(a => a.name === 'Boudinar');
@@ -588,7 +618,6 @@ export default function ManagerTerminal() {
                         <span className="flex items-center gap-2">🚛 امتحانات الوزن الثقيل</span>
                     </button>
 
-                    {/* 3. 🛰️ GPRS */}
                     <button
                         onClick={() => {
                             const boudinar = agencies.find(a => a.name === 'Boudinar');
@@ -606,7 +635,6 @@ export default function ManagerTerminal() {
                         <Gauge size={16} />
                     </button>
 
-                    {/* 4. 📅 تتبع العطل */}
                     <button
                         onClick={() => {
                             setActiveStaff('holidays');
@@ -621,12 +649,13 @@ export default function ManagerTerminal() {
                         <Calendar size={16} />
                     </button>
 
-                    {/* 🚨 كارد خفيف كيشعل بالأحمر فوق تسيير مصاريف الصيانة ملي يكون تنبيه وكيطفا فور التحديث */}
                     {fleetAlertCount > 0 && (
                         <button
                             type="button"
                             onClick={() => {
                                 setActiveStaff('fleet');
+                                setShowFleetAlertsBanner(true);
+                                refreshFleetAlertStatus();
                                 setShowNathariSub(false);
                                 setShowHamzaSub(false);
                                 setShowAgenciesMenu(false);
@@ -643,10 +672,11 @@ export default function ManagerTerminal() {
                         </button>
                     )}
 
-                    {/* 🚗 تسيير سيارات ومصاريف المدرسة */}
                     <button
                         onClick={() => {
-                            setActiveStaff('fleet'); // مسمار التوجيه للقسم الجديد
+                            setActiveStaff('fleet');
+                            setShowFleetAlertsBanner(true);
+                            refreshFleetAlertStatus();
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
                             setShowAgenciesMenu(false);
@@ -661,54 +691,53 @@ export default function ManagerTerminal() {
                                     : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'
                             }`}
                     >
-                        <span className="flex items-center gap-2">  تسيير مصاريف الصيانة للسيارات </span>
+                        <span className="flex items-center gap-2"> تسيير مصاريف الصيانة للسيارات </span>
                         <Car size={16} />
                     </button>
-                    {/* 🛑 بوطون نظام العقوبات الجديد تحت الصيانة ديريكت */}
-                    {/* 🛑 نظام عقوبات الخدامة - مسمار الحزم والتحكم الصارم */}
+
                     <button
                         onClick={() => {
-                            setActiveStaff('penalties'); // 🟢 التوجيه للقسم الجديد ديال العقوبات بنجاح!
+                            setActiveStaff('penalties');
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
                             setShowAgenciesMenu(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
-        ${activeStaff === 'penalties'
+                            ${activeStaff === 'penalties'
                                 ? 'bg-[#ef4444] text-white border-[#ef4444] shadow-lg shadow-red-500/20'
                                 : 'bg-slate-50 text-slate-500 border-transparent hover:bg-red-50'}`}
                     >
-                        <span className="flex items-center gap-2">   نضام عقوبات العاملين  </span>
+                        <span className="flex items-center gap-2"> نضام عقوبات العاملين </span>
                         <Scale size={16} />
                     </button>
-                    {/* 🗂️ مراقبة أسطول السيارات */}
+
                     <button
                         onClick={() => {
                             setActiveStaff('fleetOperations');
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
                             setShowAgenciesMenu(false);
-                            setIsSidebarOpen(false); // For mobile
+                            setIsSidebarOpen(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
                             ${activeStaff === 'fleetOperations' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
                     >
-                        <span className="flex items-center gap-2">🗂️   طلبات تسليم وارجاع السيارات</span>
+                        <span className="flex items-center gap-2">🗂️ طلبات تسليم وارجاع السيارات</span>
                     </button>
-                    {/* ⏰ إدارة الساعات الإضافية */}
-<button
-    onClick={() => {
-        setActiveStaff('extraHours');
-        setShowNathariSub(false);
-        setShowHamzaSub(false);
-        setShowAgenciesMenu(false);
-    }}
-    className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
-        ${activeStaff === 'extraHours' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
->
-    <span className="flex items-center gap-2">⏰ الساعات الإضافية</span>
-    <Clock size={16} />
-</button>
+
+                    <button
+                        onClick={() => {
+                            setActiveStaff('extraHours');
+                            setShowNathariSub(false);
+                            setShowHamzaSub(false);
+                            setShowAgenciesMenu(false);
+                        }}
+                        className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
+                            ${activeStaff === 'extraHours' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
+                    >
+                        <span className="flex items-center gap-2">⏰ الساعات الإضافية</span>
+                        <Clock size={16} />
+                    </button>
                 </div>
                 <div className="mt-auto pt-10 text-[9px] text-slate-300 font-bold text-center italic uppercase">v2.0 • Powered by Mahamran</div>
             </aside>
@@ -724,7 +753,6 @@ export default function ManagerTerminal() {
                             <Menu size={20} />
                         </button>
 
-                        {/* ✅ مسمار 1: البحث يبان عند أي مدرس نظري أو في التابات المحددة */}
                         {(activeStaff?.trim().toLowerCase() === theoreticalInstructor.toLowerCase() || activeSubTab === 'suivi' || activeSubTab === 'exams' || activeSubTab === 'exams-car' || activeSubTab === 'exams-truck') ? (
                             <div className="relative flex-1 max-w-md w-full sm:w-auto">
                                 <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
@@ -762,17 +790,17 @@ export default function ManagerTerminal() {
                             </div>
                         </div>
                         <div className="flex-shrink-0">
-    <NotificationDropdown 
-        notifications={notifications} 
-        unreadCount={unreadCount} 
-        selectedDate={notifSelectedDate} 
-        onDateChange={handleDateChange} 
-        onMarkAllRead={markAllAsRead} 
-        onMarkSingleRead={markSingleAsRead} 
-        onDeleteNotification={deleteNotification} 
-        onNavigate={fetchData} 
-    />
-</div>
+                            <NotificationDropdown
+                                notifications={notifications}
+                                unreadCount={unreadCount}
+                                selectedDate={notifSelectedDate}
+                                onDateChange={handleDateChange}
+                                onMarkAllRead={markAllAsRead}
+                                onMarkSingleRead={markSingleAsRead}
+                                onDeleteNotification={deleteNotification}
+                                onNavigate={fetchData}
+                            />
+                        </div>
                     </div>
                 </header>
 
@@ -787,10 +815,56 @@ export default function ManagerTerminal() {
                             <HolidaysTracker />
                         </div>
                     ) : activeStaff === 'fleet' ? (
-                        <div className="max-w-[1600px] mx-auto">
+                        <div className="max-w-[1600px] mx-auto space-y-5">
+                            {fleetAlerts.length > 0 && showFleetAlertsBanner && (
+                                <div className="bg-rose-50 border-2 border-rose-500/80 rounded-[24px] p-4 sm:p-5 shadow-md">
+                                    <div className="flex items-center justify-between gap-3 mb-3">
+                                        <div className="flex items-center gap-2.5 text-rose-700">
+                                            <AlertTriangle size={20} className="shrink-0 animate-pulse" />
+                                            <h3 className="text-sm sm:text-base font-black italic">
+                                                رسائل تنبيهات الصيانة النشطة ({fleetAlerts.length}) — جميع الوكالات والسيارات
+                                            </h3>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowFleetAlertsBanner(false)}
+                                            className="p-1.5 rounded-xl bg-white/90 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors"
+                                            title="إخفاء مؤقت"
+                                        >
+                                            <X size={16} />
+                                        </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        {fleetAlerts.map(alert => (
+                                            <div
+                                                key={alert.id}
+                                                className={`rounded-2xl p-3.5 bg-white border flex items-start justify-between gap-3 shadow-xs ${
+                                                    alert.severity === 'danger' ? 'border-rose-400' : 'border-amber-400'
+                                                }`}
+                                            >
+                                                <div className="space-y-1 text-right">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className={`text-xs font-black ${alert.severity === 'danger' ? 'text-rose-700' : 'text-amber-700'}`}>
+                                                            {alert.title}
+                                                        </span>
+                                                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-black">
+                                                            {alert.kind === 'vidange' ? 'فيدونج' : 'وثيقة'}
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-xs font-bold text-slate-700 leading-relaxed normal-case">
+                                                        {alert.message}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                             <ManagerFleet />
                         </div>
-                    ) : activeStaff === 'penalties' ? ( // 🟢 المسمار الجديد: عزل وقراءة صفحة العقوبات فوريّاً
+                    ) : activeStaff === 'penalties' ? (
                         <div className="max-w-[1600px] mx-auto">
                             <ManagerPenalties />
                         </div>
@@ -798,14 +872,12 @@ export default function ManagerTerminal() {
                         <div className="max-w-[1600px] mx-auto">
                             <ManagerFleetOperations />
                         </div>
-                        ) : activeStaff === 'extraHours' ? ( // 🌟 المسمار الجديد: عرض مكون الساعات الإضافية عند اختيار التاب
-    <div className="max-w-[1600px] mx-auto">
-        <ManagerExtraHours selectedAgency={selectedAgency} />
-    </div>
-                    ) : ( 
-                        // ⬅️ هنا كـيـتـكـمّـل الـ شرط للـ الأقسام لي باقة عندك تـحـت فـ الـ كود
+                    ) : activeStaff === 'extraHours' ? (
+                        <div className="max-w-[1600px] mx-auto">
+                            <ManagerExtraHours selectedAgency={selectedAgency} />
+                        </div>
+                    ) : (
                         <div className="max-w-[1600px] mx-auto space-y-8">
-                            {/* ✅ مسمار 2: النظري يخدم مع أي مدرس نظري (براهيم، يوسف، محمد، زكرياء...) */}
                             {activeStaff?.trim().toLowerCase() === theoreticalInstructor.toLowerCase() ? (
                                 <div className="space-y-8">
                                     {activeNathariTab === 'auto' && <ManagerFinance filteredStudents={filteredStudents} financialStats={financialStats} highlightedName={null} highlightExpiry={0} selectedAgency={selectedAgency} />}
@@ -813,8 +885,6 @@ export default function ManagerTerminal() {
                                     {activeNathariTab === 'archive' && <GlobalReports selectedAgency={selectedAgency} />}
                                 </div>
                             ) : (
-                                /* ✅ مسمار 3: التطبيقي يخدم مع (حمزة، بلال، إسماعيل، بلقاسمي...) */
-                                /* ✅ مسمار 01: توحيد لغة البرمجة لداخل */
                                 <div className="space-y-8">
                                     {activeSubTab === 'emploi' && <ManagerPlanning hamzaSchedule={hamzaSchedule} days={days} selectedAgency={selectedAgency} instructorName={practicalInstructor} />}
                                     {activeSubTab === 'suivi' && <ManagerSuivi students={filteredStudents} hamzaAttendance={hamzaAttendance} selectedAgency={selectedAgency} instructorName={practicalInstructor} />}
@@ -833,13 +903,13 @@ export default function ManagerTerminal() {
             {/* Mobile Sidebar */}
             {isSidebarOpen && (
                 <div className="fixed inset-0 z-[5000] lg:hidden">
-                    {/* Background Overlay - هادا هو اللي كيدير الضبابة وكيخليك تسد المينيو */}
                     <div
                         className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
                         onClick={() => setIsSidebarOpen(false)}
                     />
 
-<aside className="absolute right-0 top-0 bottom-0 w-[300px] bg-white p-6 shadow-2xl flex flex-col overflow-y-auto h-full pb-20 animate-in slide-in-from-right duration-300">                        <div className="flex justify-between items-center mb-8">
+                    <aside className="absolute right-0 top-0 bottom-0 w-[300px] bg-white p-6 shadow-2xl flex flex-col overflow-y-auto h-full pb-20 animate-in slide-in-from-right duration-300">
+                        <div className="flex justify-between items-center mb-8">
                             <h2 className="text-xl font-black italic">الـقـائـمـة</h2>
                             <button onClick={() => setIsSidebarOpen(false)} className="p-2 bg-slate-100 rounded-full">
                                 <X size={20} />
@@ -847,7 +917,6 @@ export default function ManagerTerminal() {
                         </div>
 
                         <div className="mb-8 space-y-4">
-                            {/* 1. 🏢 المدرسة (Collapsible Agency Selector) */}
                             <div>
                                 <button
                                     onClick={() => setShowAgenciesMenu(!showAgenciesMenu)}
@@ -862,7 +931,6 @@ export default function ManagerTerminal() {
                                             <div key={agency.id} className="flex flex-col gap-1">
                                                 <button
                                                     onClick={() => {
-                                                        // ✅ Toggle: clicking the same agency again collapses it
                                                         if (expandedAgencyId === agency.id) {
                                                             setExpandedAgencyId(null);
                                                             setShowNathariSub(false);
@@ -882,11 +950,8 @@ export default function ManagerTerminal() {
                                                     <ChevronDown size={12} className={`transition-transform duration-300 ${expandedAgencyId === agency.id ? 'rotate-180' : ''}`} />
                                                 </button>
 
-                                                {/* Dropdown Folders ONLY for the expanded agency */}
                                                 {expandedAgencyId === agency.id && (
                                                     <div className="mr-4 pr-4 border-r-2 border-slate-200 flex flex-col gap-2 py-2">
-
-                                                        {/* A. 📝 النظري */}
                                                         <div className="space-y-1">
                                                             <button
                                                                 onClick={() => {
@@ -916,7 +981,6 @@ export default function ManagerTerminal() {
                                                             )}
                                                         </div>
 
-                                                        {/* B. 🏎️ التطبيقي */}
                                                         <div className="space-y-1">
                                                             <button
                                                                 onClick={() => {
@@ -952,7 +1016,6 @@ export default function ManagerTerminal() {
                                                                 </div>
                                                             )}
                                                         </div>
-
                                                     </div>
                                                 )}
                                             </div>
@@ -961,7 +1024,6 @@ export default function ManagerTerminal() {
                                 )}
                             </div>
 
-                            {/* 2. 🚛 امتحانات الوزن الثقيل (Global Master Tracking) */}
                             <button
                                 onClick={() => {
                                     const boudinar = agencies.find(a => a.name === 'Boudinar');
@@ -979,7 +1041,6 @@ export default function ManagerTerminal() {
                                 <span className="flex items-center gap-2">🚛 امتحانات الوزن الثقيل</span>
                             </button>
 
-                            {/* 3. 🛰️ GPRS */}
                             <button
                                 onClick={() => {
                                     const boudinar = agencies.find(a => a.name === 'Boudinar');
@@ -998,7 +1059,6 @@ export default function ManagerTerminal() {
                                 <Gauge size={16} />
                             </button>
 
-                            {/* 4. 📅 تتبع العطل */}
                             <button
                                 onClick={() => {
                                     setActiveStaff('holidays');
@@ -1014,37 +1074,15 @@ export default function ManagerTerminal() {
                                 <Calendar size={16} />
                             </button>
 
-                            {/* 🚨 كارد خفيف كيشعل بالأحمر فوق تسيير مصاريف الصيانة (تلفون) ملي يكون تنبيه وكيطفا فور التحديث */}
-                            {fleetAlertCount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setActiveStaff('fleet');
-                                        setShowNathariSub(false);
-                                        setShowHamzaSub(false);
-                                        setShowAgenciesMenu(false);
-                                        setIsSidebarOpen(false);
-                                    }}
-                                    className="w-full flex items-center justify-between px-4 py-2.5 rounded-[18px] bg-rose-600 text-white border border-rose-500 shadow-md shadow-rose-600/30 animate-pulse cursor-pointer transition-all hover:bg-rose-700"
-                                >
-                                    <span className="flex items-center gap-2 text-[10px] font-black">
-                                        <AlertTriangle size={14} className="shrink-0" />
-                                        <span>تنبيه صيانة السيارة</span>
-                                    </span>
-                                    <span className="bg-white text-rose-600 text-[10px] font-black px-2 py-0.5 rounded-full leading-none">
-                                        {fleetAlertCount}
-                                    </span>
-                                </button>
-                            )}
-
-                            {/* 🚗 تسيير سيارات ومصاريف المدرسة (تلفون) */}
                             <button
                                 onClick={() => {
                                     setActiveStaff('fleet');
+                                    setShowFleetAlertsBanner(true);
+                                    refreshFleetAlertStatus();
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
                                     setShowAgenciesMenu(false);
-                                    setIsSidebarOpen(false); // كيسد المينيو فـ التلفون فـ البلاصة
+                                    setIsSidebarOpen(false);
                                 }}
                                 className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
                                     ${fleetAlertCount > 0
@@ -1056,27 +1094,27 @@ export default function ManagerTerminal() {
                                             : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'
                                     }`}
                             >
-                                <span className="flex items-center gap-2">  تسيير مصاريف الصيانة للسيارات </span>
+                                <span className="flex items-center gap-2"> تسيير مصاريف الصيانة للسيارات </span>
                                 <Car size={16} />
                             </button>
-                            {/* 🛑 نظام عقوبات الخدامة (تلفون) - مسمار الحزم الصارم مع قفل المنيو التلقائي */}
+
                             <button
                                 onClick={() => {
-                                    setActiveStaff('penalties'); // التوجيه لقسم العقوبات
+                                    setActiveStaff('penalties');
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
                                     setShowAgenciesMenu(false);
-                                    setIsSidebarOpen(false); // 🟢 المسمار الحاسم: كيسد المينيو فـ التلفون فـ البلاصة باش ما يغطيش الصفحة
+                                    setIsSidebarOpen(false);
                                 }}
                                 className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
-        ${activeStaff === 'penalties'
+                                    ${activeStaff === 'penalties'
                                         ? 'bg-[#ef4444] text-white border-[#ef4444] shadow-lg shadow-red-500/20'
                                         : 'bg-slate-50 text-slate-500 border-transparent hover:bg-red-50'}`}
                             >
-                                <span className="flex items-center gap-2">  نضام عقوبات العاملين </span>
+                                <span className="flex items-center gap-2"> نضام عقوبات العاملين </span>
                                 <Scale size={16} />
                             </button>
-                            {/* 🗂️ مراقبة أسطول السيارات (Mobile) */}
+
                             <button
                                 onClick={() => {
                                     setActiveStaff('fleetOperations');
@@ -1086,33 +1124,31 @@ export default function ManagerTerminal() {
                                     setIsSidebarOpen(false);
                                 }}
                                 className={`w-full flex items-center gap-3 p-4 rounded-[25px] border-2 font-black italic transition-all mt-2 text-xs md:text-sm
-        ${activeStaff === 'fleetOperations' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
+                                    ${activeStaff === 'fleetOperations' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
                             >
-                                {/* 🗂️ الـ أَيْقُونَة دِيعْمَا بَايْنَة فـ الـجَنْبْ فـ كَاع الـشَّاشَاتْ */}
                                 <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-slate-200/50 text-slate-700 shrink-0">
                                     <Car size={16} />
                                 </span>
 
-                                {/* 📝 الـكِتَابَة دَابَا مَأْمَّنَة وغَاتِطْلَعْ فـ الـتِّيلِيفُونْ والـ PC بـزُوجْ بـ تَنَاسُقْ عَالَمِي */}
                                 <span className="block text-right whitespace-nowrap overflow-hidden text-ellipsis">
                                     طلبات تسليم وارجاع السيارات
                                 </span>
                             </button>
-{/* ⏰ إدارة الساعات الإضافية (Mobile) */}
-<button
-    onClick={() => {
-        setActiveStaff('extraHours');
-        setShowNathariSub(false);
-        setShowHamzaSub(false);
-        setShowAgenciesMenu(false);
-        setIsSidebarOpen(false); // 🟢 كيسد المينيو ف التليفون تلقائياً
-    }}
-    className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
-        ${activeStaff === 'extraHours' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
->
-    <span className="flex items-center gap-2">⏰ الساعات الإضافية</span>
-    <Clock size={16} />
-</button>
+
+                            <button
+                                onClick={() => {
+                                    setActiveStaff('extraHours');
+                                    setShowNathariSub(false);
+                                    setShowHamzaSub(false);
+                                    setShowAgenciesMenu(false);
+                                    setIsSidebarOpen(false);
+                                }}
+                                className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
+                                    ${activeStaff === 'extraHours' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
+                            >
+                                <span className="flex items-center gap-2">⏰ الساعات الإضافية</span>
+                                <Clock size={16} />
+                            </button>
                         </div>
                     </aside>
                 </div>
@@ -1124,25 +1160,18 @@ export default function ManagerTerminal() {
 // ==========================================
 // Fleet Control Panel (Fleet Operations)
 // ==========================================
-// ==========================================
-// Fleet Control Panel (Fleet Operations)
-// ==========================================
-// ==========================================
-// Fleet Control Panel (Fleet Operations)
-// ==========================================
 function ManagerFleetOperations() {
     const [records, setRecords] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [vehicleFilter, setVehicleFilter] = useState('Clio 4');
 
-    // ستيتس المودال والفورم ديال المانجر
     const [isFleetModalOpen, setIsFleetModalOpen] = useState(false);
     const [fleetImages, setFleetImages] = useState<File[]>([]);
     const [fleetFormData, setFleetFormData] = useState({
-        action_type: 'handover', 
+        action_type: 'handover',
         vehicle_name: 'Clio 4',
-        operator_name: '',      
-        counterparty_name: '',  
+        operator_name: '',
+        counterparty_name: '',
         log_date: new Date().toISOString().split('T')[0],
         log_time: new Date().toTimeString().split(' ')[0].slice(0, 5),
         km_reading: '',
@@ -1191,13 +1220,12 @@ function ManagerFleetOperations() {
 
             if (error) throw error;
             alert('✅ تم حذف العملية بنجاح');
-            fetchRecords(vehicleFilter); 
+            fetchRecords(vehicleFilter);
         } catch (error: any) {
             alert('❌ خطأ في الحذف: ' + error.message);
         }
     };
 
-    // 📸 دالة رفع الصور المخصصة والمضمونة بحال التطبيقي
     const uploadImages = async (files: File[]) => {
         const urls: string[] = [];
         if (!files || files.length === 0) return urls;
@@ -1216,20 +1244,15 @@ function ManagerFleetOperations() {
         return urls;
     };
 
-    // 🚀 دالة الحفظ الموحدة والمطابقة لـ التطبيقي 100%
     const handleFleetSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
 
         try {
             if (fleetFormData.action_type === 'handover') {
-                // 📸 1. رفع صور التسليم أولاً وجلب الروابط
                 const uploadedHandoverUrls = await uploadImages(fleetImages);
+                const handoverMapped = uploadedHandoverUrls.map(url => JSON.stringify({ type: 'handover', url }));
 
-                // 🧱 2. تحويل الروابط لـ صيغة JSON النصية المفرزة
-                const handoverMapped = uploadedHandoverUrls.map(url => JSON.stringify({ type: 'handover', url: url }));
-
-                // 📥 3. إدخال سطر جديد مفتوح مع صور التسليم
                 const { error } = await supabase.from('fleet_operations').insert([{
                     vehicle_name: fleetFormData.vehicle_name,
                     action_type: 'handover',
@@ -1244,7 +1267,6 @@ function ManagerFleetOperations() {
                 if (error) throw error;
 
             } else {
-                // 🔍 1. جلب السطر المفتوح باش نقرأو الصور د التسليم لي تسجلو ف اللول
                 const { data: openRow, error: fetchErr } = await supabase.from('fleet_operations')
                     .select('*')
                     .eq('vehicle_name', fleetFormData.vehicle_name)
@@ -1257,20 +1279,13 @@ function ManagerFleetOperations() {
                     throw new Error(`لا توجد عملية تسليم مفتوحة للسيارة (${fleetFormData.vehicle_name}) لتسجيل إرجاعها.`);
                 }
 
-                // 📸 2. رفع صور الإرجاع دابا
                 const uploadedReturnUrls = await uploadImages(fleetImages);
+                const returnMapped = uploadedReturnUrls.map(url => JSON.stringify({ type: 'return', url }));
 
-                // 🧱 3. تحويل روابط الإرجاع لـ صيغة JSON النصية
-                const returnMapped = uploadedReturnUrls.map(url => JSON.stringify({ type: 'return', url: url }));
-
-                // 🔀 4. دمج صور التسليم القدام مع صور الإرجاع الجداد ف مصفوفة واحدة
                 const existingImages = openRow.images_urls || [];
                 const finalCombinedImages = [...existingImages, ...returnMapped];
-
-                // 📏 5. حساب المسافة المقطوعة أوتوماتيكياً
                 const distance = Number(fleetFormData.km_reading) - Number(openRow.km_reading);
 
-                // 📥 6. تحديث السطر وإغلاقه
                 const { error: updateErr } = await supabase.from('fleet_operations')
                     .update({
                         log_date_return: fleetFormData.log_date,
@@ -1286,7 +1301,6 @@ function ManagerFleetOperations() {
                 if (updateErr) throw updateErr;
             }
 
-            // 🔔 7. إرسال الإشعار لـ Supabase
             let agencyVal = 'Boudinar';
             if (fleetFormData.vehicle_name.includes('Clio')) agencyVal = 'Krona';
             else if (fleetFormData.vehicle_name.includes('Opel')) agencyVal = 'Tazaghine';
@@ -1308,7 +1322,6 @@ function ManagerFleetOperations() {
             alert('✅ تم تسجيل العملية بنجاح');
             setIsFleetModalOpen(false);
 
-            // إعادة تعيين الفورم وتحديث الطابلو
             setFleetFormData({
                 action_type: 'handover',
                 vehicle_name: fleetFormData.vehicle_name,
@@ -1330,25 +1343,35 @@ function ManagerFleetOperations() {
     };
 
     const handleEditFleet = (row: any) => {
-        console.log("📝 Editing row:", row);
+        setFleetFormData({
+            action_type: row.status === 'open' ? 'return' : 'handover',
+            vehicle_name: row.vehicle_name || vehicleFilter,
+            operator_name: row.operator_name || '',
+            counterparty_name: row.counterparty_name || '',
+            log_date: row.log_date || new Date().toISOString().split('T')[0],
+            log_time: (row.log_time || '08:00').slice(0, 5),
+            km_reading: row.km_reading != null ? String(row.km_reading) : '',
+            fuel_expenses: row.fuel_expenses != null ? String(row.fuel_expenses) : '',
+        });
+        setFleetImages([]);
+        setIsFleetModalOpen(true);
     };
 
     const getDriverBadge = () => {
         if (vehicleFilter === 'Dacia') return "👤 السائق: بلال • وكالة كرونا";
         if (vehicleFilter === 'Peugeot') return "👤 السائق: حمزة • وكالة بودينار";
-        if (vehicleFilter === 'Opel') return "👤    السائق: بلقاسمي  • وكالة تازغين";
-        if (vehicleFilter === 'Clio') return "👤   السائق: إسماعيل  • وكالة ازغار";
-        if (vehicleFilter === 'Mercedes 190') return "👤 السائق: يونس (المدير)   ";
+        if (vehicleFilter === 'Opel') return "👤 السائق: بلقاسمي • وكالة تازغين";
+        if (vehicleFilter === 'Clio') return "👤 السائق: إسماعيل • وكالة ازغار";
+        if (vehicleFilter === 'Mercedes 190') return "👤 السائق: يونس (المدير)";
         return "🗂️ سيارة الأسطول الحالية";
     };
 
     return (
         <div className="bg-white p-6 md:p-8 rounded-[35px] shadow-sm border border-slate-200 w-full" dir="rtl">
-            {/* Header */}
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 border-b border-slate-100 pb-6">
                 <div className="text-right">
                     <h2 className="text-xl md:text-2xl font-black text-slate-900 mb-2 flex items-center gap-2 justify-start">
-                        <Car size={22} className="text-slate-700" />   طلبات تسليم وارجاع السيارات
+                        <Car size={22} className="text-slate-700" /> طلبات تسليم وارجاع السيارات
                     </h2>
                     <span className="text-xs font-bold text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100 inline-block">
                         {getDriverBadge()}
@@ -1381,7 +1404,6 @@ function ManagerFleetOperations() {
                 </div>
             </div>
 
-            {/* Table */}
             <div className="overflow-x-auto w-full">
                 <table className="w-full text-right border-collapse text-xs font-black" style={{ minWidth: '1300px' }}>
                     <thead>
@@ -1409,7 +1431,6 @@ function ManagerFleetOperations() {
                 </table>
             </div>
 
-            {/* مـودال الفورم المنبثق */}
             {isFleetModalOpen && (
                 <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
                     <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl w-full max-w-lg border border-slate-200 text-right">
@@ -1518,7 +1539,6 @@ function ManagerFleetOperations() {
     );
 }
 
-// ── المكون الفرعي المصحح 100% لعرض الصور بكل الصيغ وبعزل كامل بين التسليم والإرجاع ──
 function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: string, max_vitesse: string, manager_notes: string) => void; onDelete?: (id: string) => void; onEdit?: (row: any) => void }) {
     const [maxVitesse, setMaxVitesse] = useState(row.max_vitesse || '');
     const [managerNotes, setManagerNotes] = useState(row.manager_notes || '');
@@ -1526,9 +1546,8 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
 
     const isClosed = row.status === 'closed';
 
-    // 🌟 1️⃣ تحويل وتنظيف مصفوفة الصور بأمان كيقبل كاع الصيغ
-    let parsedImages: any[] = [];
-    
+    const parsedImages: any[] = [];
+
     if (row.images_urls) {
         if (Array.isArray(row.images_urls)) {
             row.images_urls.forEach((item: any) => {
@@ -1558,7 +1577,6 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
         setIsEditable(false);
     };
 
-    // 🌟 2️⃣ دالة استخراج الرابط من أي صيغة
     const getImageUrl = (imgItem: any) => {
         if (!imgItem) return '';
         if (typeof imgItem === 'string') {
@@ -1568,7 +1586,6 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
         return imgItem.url || '';
     };
 
-    // 🌟 3️⃣ تصفية صور التسليم (Handover)
     const handoverImages = parsedImages.filter(img => {
         if (!img) return false;
         if (typeof img === 'string') {
@@ -1582,7 +1599,6 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
         return img.type === 'handover' || !img.type;
     });
 
-    // 🌟 4️⃣ تصفية صور الإرجاع (Return)
     const returnImages = parsedImages.filter(img => {
         if (!img) return false;
         if (typeof img === 'string') {
@@ -1636,7 +1652,6 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
                 ) : <span className="text-slate-300">---</span>}
             </td>
 
-            {/* 📥 خانة عرض صور التسليم المعزولة */}
             <td className="p-3 text-center align-middle">
                 <div className="flex justify-center items-center gap-1.5 min-w-[90px]">
                     {handoverImages.length > 0 ? (
@@ -1644,12 +1659,12 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
                             const url = getImageUrl(img);
                             if (!url) return null;
                             return (
-                                <img 
-                                    key={i} 
-                                    src={url} 
-                                    alt="تسليم" 
-                                    className="w-9 h-9 min-w-[36px] min-h-[36px] aspect-square object-cover rounded-xl border border-slate-200 shadow-sm cursor-pointer hover:scale-110 transition-transform shrink-0" 
-                                    onClick={() => window.open(url, '_blank')} 
+                                <img
+                                    key={i}
+                                    src={url}
+                                    alt="تسليم"
+                                    className="w-9 h-9 min-w-[36px] min-h-[36px] aspect-square object-cover rounded-xl border border-slate-200 shadow-sm cursor-pointer hover:scale-110 transition-transform shrink-0"
+                                    onClick={() => window.open(url, '_blank')}
                                 />
                             );
                         })
@@ -1659,7 +1674,6 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
                 </div>
             </td>
 
-            {/* 📤 خانة عرض صور الإرجاع المعزولة */}
             <td className="p-3 text-center align-middle">
                 <div className="flex justify-center items-center gap-1.5 min-w-[90px]">
                     {returnImages.length > 0 ? (
@@ -1667,12 +1681,12 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
                             const url = getImageUrl(img);
                             if (!url) return null;
                             return (
-                                <img 
-                                    key={i} 
-                                    src={url} 
-                                    alt="إرجاع" 
-                                    className="w-9 h-9 min-w-[36px] min-h-[36px] aspect-square object-cover rounded-xl border border-slate-200 shadow-sm cursor-pointer hover:scale-110 transition-transform shrink-0" 
-                                    onClick={() => window.open(url, '_blank')} 
+                                <img
+                                    key={i}
+                                    src={url}
+                                    alt="إرجاع"
+                                    className="w-9 h-9 min-w-[36px] min-h-[36px] aspect-square object-cover rounded-xl border border-slate-200 shadow-sm cursor-pointer hover:scale-110 transition-transform shrink-0"
+                                    onClick={() => window.open(url, '_blank')}
                                 />
                             );
                         })
@@ -1721,7 +1735,10 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
                     <div className="flex gap-1 w-full">
                         <button
                             type="button"
-                            onClick={() => setIsEditable(!isEditable)}
+                            onClick={() => {
+                                setIsEditable(!isEditable);
+                                if (!isEditable) onEdit?.(row);
+                            }}
                             className={`flex-1 py-0.5 text-[10px] font-black rounded-md transition-colors border ${isEditable ? 'text-slate-700 bg-slate-100 border-slate-300 hover:bg-slate-200' : 'text-emerald-700 bg-emerald-50 border-emerald-100 hover:bg-emerald-100'}`}
                         >
                             {isEditable ? 'إلغاء' : 'تعديل'}

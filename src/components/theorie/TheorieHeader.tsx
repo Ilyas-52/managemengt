@@ -73,8 +73,12 @@ export default function TheorieHeader({
         }
     };
 
+    const safeDateValue = !isNaN(selectedDate?.getTime?.())
+        ? selectedDate.toISOString().split('T')[0]
+        : new Date().toISOString().split('T')[0];
+
     return (
-        <header className="sticky top-4 z-[150] w-full px-2 md:px-8">
+        <header className="sticky top-4 z-[150] w-full px-2 md:px-8 print:hidden">
             <div className="max-w-7xl mx-auto bg-white/90 backdrop-blur-xl border border-white/40 shadow-[0_8px_32px_rgba(0,0,0,0.08)] rounded-[2rem] sm:rounded-[2.5rem] px-2 sm:px-4 py-2 flex items-center justify-between gap-1 sm:gap-4">
 
                 {/* 1️⃣ اليسار: الـ Logo + التاريخ */}
@@ -84,8 +88,12 @@ export default function TheorieHeader({
                     </div>
                     <input
                         type="date"
-                        value={selectedDate.toISOString().split('T')[0]}
-                        onChange={(e) => setSelectedDate(new Date(e.target.value))}
+                        value={safeDateValue}
+                        onChange={(e) => {
+                            if (e.target.value) {
+                                setSelectedDate(new Date(e.target.value));
+                            }
+                        }}
                         className="bg-slate-100/80 px-1.5 py-1 rounded-lg text-[9px] sm:text-[10px] font-bold outline-none w-20 sm:w-auto"
                     />
                 </div>
@@ -95,6 +103,7 @@ export default function TheorieHeader({
 
                     {/* بوطون البحث */}
                     <button
+                        type="button"
                         onClick={() => setIsSearchOpen(!isSearchOpen)}
                         className={`w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center rounded-full transition-all shrink-0
                             ${isSearchOpen ? 'text-emerald-500 bg-emerald-50' : 'text-slate-400 bg-slate-100/50'}`}
@@ -121,11 +130,11 @@ export default function TheorieHeader({
                                 className="flex-1 bg-transparent outline-none text-[11px] font-bold text-slate-700 min-w-0"
                             />
                             {searchTerm && (
-                                <button onClick={() => setSearchTerm('')} className="p-1 text-rose-500">
+                                <button type="button" onClick={() => setSearchTerm('')} className="p-1 text-rose-500">
                                     <X size={14} />
                                 </button>
                             )}
-                            <button onClick={() => setIsSearchOpen(false)} className="ml-1 text-slate-400 p-1">
+                            <button type="button" onClick={() => setIsSearchOpen(false)} className="ml-1 text-slate-400 p-1">
                                 <ChevronDown size={14} className="rotate-90" />
                             </button>
 
@@ -136,6 +145,7 @@ export default function TheorieHeader({
                                         {displayStudents.map((s) => (
                                             <button
                                                 key={s.id}
+                                                type="button"
                                                 onClick={() => {
                                                     setSelectedStudentId(s.id);
                                                     setSearchTerm('');
@@ -235,7 +245,8 @@ export default function TheorieHeader({
 
                 {/* 3️⃣ اليمين: Profile (مخبي ف التلفون باش يخلي المساحة) */}
                 <div className="flex items-center shrink-0 gap-2">
-                    <button 
+                    <button
+                        type="button"
                         onClick={handleLogout}
                         className="flex items-center gap-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-full text-xs font-black transition-colors"
                     >

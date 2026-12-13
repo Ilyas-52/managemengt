@@ -1,6 +1,6 @@
 'use client';
 import { useMemo } from 'react'; // ✅ ضروري باش نرتبو بلا ما نقيسو الداتا الأصلية
-import { Trophy, User, History, Check, Printer, X, AlertCircle, CalendarDays } from 'lucide-react';
+import { Trophy, User, History, AlertCircle, CalendarDays } from 'lucide-react';
 import { generateWinnersPrint } from './PrintWinnersList';
 
 import { Student, ExamResult, Agency } from '@/types/dashboard';
@@ -121,23 +121,6 @@ export default function ManagerExams({ students, examResults, highlightedName, h
                                         </div>
                                         <div className={`p-2 rounded-2xl border text-center ${result.practical_result_2 === 'admis' ? 'bg-blue-50 border-blue-200 text-blue-700' : result.practical_result_2 === 'echoue' ? 'bg-orange-50 border-orange-100 text-orange-600' : 'bg-slate-50 border-slate-100 text-slate-300'}`}>
                                             <p className="text-[10px] font-black">{result.practical_result_2 === 'admis' ? 'ناجح' : result.practical_result_2 === 'echoue' ? 'راسب' : '---'}</p>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* 3. الخلاص (بقا كولشي هو هاداك) */}
-                                <div className="grid grid-cols-2 gap-3 pt-2">
-                                    <div className={`h-12 rounded-2xl border-2 flex items-center justify-center transition-all ${result.practical_paid === true ? 'bg-emerald-500 border-emerald-600 text-white' : result.practical_paid === false ? 'bg-red-500 border-red-600 text-white' : 'bg-slate-50 border-slate-100 text-slate-300 border-dashed'}`}>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-[9px] font-black">واجب الامتحان</span>
-                                            {result.practical_paid === true ? <Check size={16} strokeWidth={4} /> : result.practical_paid === false ? <X size={16} strokeWidth={4} /> : <span className="text-[10px]">---</span>}
-                                        </div>
-                                    </div>
-
-                                    <div className={`h-12 rounded-2xl border-2 flex items-center justify-center transition-all ${result.is_dora === true ? 'bg-slate-900 border-slate-900 text-white' : result.is_dora === false ? 'bg-red-500 border-red-600 text-white' : 'bg-slate-50 border-slate-100 text-slate-300 border-dashed'}`}>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-[9px] font-black">الدورة الشرفية</span>
-                                            {result.is_dora === true ? <Check size={16} strokeWidth={4} /> : result.is_dora === false ? <X size={16} strokeWidth={4} /> : <span className="text-[10px]">---</span>}
                                         </div>
                                     </div>
                                 </div>

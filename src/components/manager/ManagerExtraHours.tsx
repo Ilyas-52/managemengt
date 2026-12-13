@@ -16,6 +16,7 @@ interface ExtraHourRecord {
     notes?: string;
     instructor_name: string;
     agency_name: string;
+    agence_id?: string | null;
     status?: string;
     created_at: string;
 }
@@ -24,22 +25,36 @@ interface Props {
     selectedAgency?: Agency | null;
 }
 
+const INCOME_START_DATE = '2026-12-12';
+
+const getMondayString = (d: string): string => {
+    const [year, month, day] = d.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    const dow = date.getDay();
+    if (dow === 0) {
+        date.setDate(date.getDate() + 1);
+    } else {
+        date.setDate(date.getDate() - dow + 1);
+    }
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
 export default function ManagerExtraHours({ selectedAgency }: Props) {
+    void selectedAgency;
     const [records, setRecords] = useState<ExtraHourRecord[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [searchTerm, setSearchTerm] = useState<string>('');
-    
-    // 🌟 نوع القسم: 'all' (الكل) | 'practical' (التطبيقي) | 'theory' (النظري)
+
     const [categoryType, setCategoryType] = useState<'all' | 'practical' | 'theory'>('all');
     const [selectedInstructor, setSelectedInstructor] = useState<string>('all');
 
-    // 🚀 جلب البيانات من Supabase
     const fetchExtraHours = useCallback(async () => {
         setLoading(true);
         try {
             const { data, error } = await supabase
                 .from('extra_hours')
                 .select('*')
+                .gte('log_date', INCOME_START_DATE)
                 .order('log_date', { ascending: false })
                 .order('created_at', { ascending: false });
 
@@ -56,7 +71,6 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
         fetchExtraHours();
     }, [fetchExtraHours]);
 
-    // 🔄 دالة تحويل الحالة إلى مدفوعة بشكل نهائي وبدون إمكانية التراجع
     const handleMarkAsPaid = async (id: string, currentStatus?: string) => {
         if (currentStatus === 'paid') return;
 
@@ -78,7 +92,6 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
         }
     };
 
-    // ⏱️ دالة تحويل الساعات العشرية إلى صيغة الساعات والدقائق (2h 05m)
     const formatDuration = (hoursDecimal: number): string => {
         if (!hoursDecimal || hoursDecimal <= 0) return '0h 00m';
         const totalMinutes = Math.round(Number(hoursDecimal) * 60);
@@ -89,33 +102,54 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
         return `${hours}h ${mins < 10 ? '0' : ''}${mins}m`;
     };
 
-    // 🚀 حذف سجل
-    const handleDelete = async (id: string) => {
+    const handleDelete = async (item: ExtraHourRecord) => {
         if (!confirm("هل أنت متأكد من حذف هذا التسجيل؟")) return;
         try {
-            const { error } = await supabase.from('extra_hours').delete().eq('id', id);
+            const { error } = await supabase.from('extra_hours').delete().eq('id', item.id);
             if (error) throw error;
-            setRecords(prev => prev.filter(r => r.id !== id));
+
+            const isExternal = (item.student_name || '').startsWith('👤 خارجي:');
+            const cleanExternal = isExternal ? item.student_name.replace('👤 خارجي:', '').trim() : '';
+            const ledgerStudentName = isExternal ? 'EXTERNAL_CANDIDATE' : item.student_name;
+
+            let delQuery = supabase
+                .from('petty_cash_ledger')
+                .delete()
+                .eq('type', 'recette')
+                .eq('category', 'heures_supp')
+                .eq('amount', Math.round(Number(item.total_amount) || 0))
+                .eq('student_name', ledgerStudentName)
+                .eq('week_start_date', getMondayString(item.log_date));
+
+            if (item.agence_id) {
+                delQuery = delQuery.eq('agence_id', item.agence_id);
+            }
+            if (isExternal) {
+                delQuery = delQuery.eq('external_name', cleanExternal || 'بدون اسم');
+            }
+
+            await delQuery;
+
+            setRecords(prev => prev.filter(r => r.id !== item.id));
         } catch (err: any) {
             alert("خطأ في الحذف: " + err.message);
         }
     };
 
-    // 🎯 أسماء مدربي التطبيقي والنظري
     const practicalInstructors = ['hamza', 'bilal', 'ismail', 'belkassmi'];
     const theoryInstructors = ['youssef', 'mohammed', 'brahim', 'zakaria', 'wafae'];
 
-    // 🔍 الفلترة الذكية المربوطة بـ القسم + المدرب + الوكالة
     const filteredRecords = useMemo(() => {
         return records.filter(item => {
+            const itemDate = item.log_date || '';
+            if (itemDate < INCOME_START_DATE) return false;
+
             const insName = (item.instructor_name || '').toLowerCase();
             const agName = (item.agency_name || '').toLowerCase();
 
-            // 1. فلتر البحث
             const matchesSearch = (item.student_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
                                   insName.includes(searchTerm.toLowerCase());
 
-            // 2. فلتر القسم (تطبيقي / نظري / الكل)
             let matchesCategory = true;
             if (categoryType === 'practical') {
                 matchesCategory = practicalInstructors.some(p => insName.includes(p));
@@ -123,7 +157,6 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                 matchesCategory = theoryInstructors.some(t => insName.includes(t));
             }
 
-            // 3. فلتر المدرب المختار
             let matchesInstructor = true;
             if (selectedInstructor === 'Hamza') {
                 matchesInstructor = insName.includes('hamza') || agName.includes('boudinar');
@@ -147,16 +180,16 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
         });
     }, [records, searchTerm, categoryType, selectedInstructor]);
 
-    // 📊 حساب المجموع الشامل للكروت العلوية (Totals)
     const totalHours = filteredRecords.reduce((acc, curr) => acc + (Number(curr.total_hours) || 0), 0);
     const totalAmount = filteredRecords.reduce((acc, curr) => acc + (Number(curr.total_amount) || 0), 0);
 
     return (
         <div className="max-w-7xl mx-auto space-y-6 font-normal text-right" dir="rtl">
-            
-            {/* 🌟 1. شريط التبديل بين النظري والتطبيقي (Toggle Section) */}
+
+            {/* 1. شريط التبديل بين النظري والتطبيقي */}
             <div className="bg-white border border-slate-200/80 p-2 rounded-2xl shadow-sm max-w-md mx-auto flex items-center justify-between gap-1">
                 <button
+                    type="button"
                     onClick={() => {
                         setCategoryType('all');
                         setSelectedInstructor('all');
@@ -172,6 +205,7 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                 </button>
 
                 <button
+                    type="button"
                     onClick={() => {
                         setCategoryType('practical');
                         setSelectedInstructor('all');
@@ -187,6 +221,7 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                 </button>
 
                 <button
+                    type="button"
                     onClick={() => {
                         setCategoryType('theory');
                         setSelectedInstructor('all');
@@ -202,10 +237,8 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                 </button>
             </div>
 
-            {/* 🔝 2. الكروت العلوية للإحصائيات الشاملة (Totals) */}
+            {/* 2. الكروت العلوية للإحصائيات */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                
-                {/* إجمالي الساعات */}
                 <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between">
                     <div>
                         <span className="text-xs font-medium text-slate-400">
@@ -218,10 +251,9 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                     </div>
                 </div>
 
-                {/* إجمالي المبالغ */}
                 <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between">
                     <div>
-                        <span className="text-xs font-medium text-slate-400">إجمالي المبالغ المالية</span>
+                        <span className="text-xs font-medium text-slate-400">إجمالي المبالغ المالية (من 12 ديسمبر)</span>
                         <h3 className="text-2xl font-bold text-slate-800 mt-0.5">{Math.round(totalAmount)} <span className="text-xs font-normal text-slate-400">DH</span></h3>
                     </div>
                     <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
@@ -229,7 +261,6 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                     </div>
                 </div>
 
-                {/* عدد الحصص */}
                 <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-between">
                     <div>
                         <span className="text-xs font-medium text-slate-400">عدد الحصص المسجلة</span>
@@ -241,10 +272,8 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                 </div>
             </div>
 
-            {/* 🔍 3. شريط البحث واختيار المدرب / الوكالة على حساب القسم */}
+            {/* 3. شريط البحث واختيار المدرب */}
             <div className="bg-white border border-slate-200/80 p-3.5 rounded-2xl shadow-sm flex flex-col md:flex-row gap-3 items-center justify-between">
-                
-                {/* خانة البحث */}
                 <div className="relative w-full md:w-80">
                     <Search size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
@@ -256,7 +285,6 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                     />
                 </div>
 
-                {/* فلتر المدربين المتكيف */}
                 <div className="flex items-center gap-2.5 w-full md:w-auto">
                     <label className="text-xs text-slate-500 font-medium">عرض حسب المدرب:</label>
                     <select
@@ -265,8 +293,7 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                         className="bg-slate-50/60 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-700 outline-none cursor-pointer focus:border-emerald-500 font-medium"
                     >
                         <option value="all">🌐 كل المدربين ({categoryType === 'practical' ? 'التطبيقي' : categoryType === 'theory' ? 'النظري' : 'الكل'})</option>
-                        
-                        {/* مدربي التطبيقي */}
+
                         {(categoryType === 'all' || categoryType === 'practical') && (
                             <optgroup label="🏎️ مدربي التطبيقي">
                                 <option value="Hamza">👤 Hamza — (Boudinar)</option>
@@ -276,7 +303,6 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                             </optgroup>
                         )}
 
-                        {/* مسؤولي النظري */}
                         {(categoryType === 'all' || categoryType === 'theory') && (
                             <optgroup label="📝 مسؤولي النظري">
                                 <option value="Youssef">👤 Youssef — (Boudinar)</option>
@@ -288,6 +314,7 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                     </select>
 
                     <button
+                        type="button"
                         onClick={fetchExtraHours}
                         className="p-2 bg-slate-100 hover:bg-slate-200/70 text-slate-600 rounded-xl transition-colors border border-slate-200/60"
                         title="تحديث البيانات"
@@ -297,7 +324,7 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                 </div>
             </div>
 
-            {/* 📜 4. جدول التفاصيل المقسم بوضوح */}
+            {/* 4. جدول التفاصيل */}
             <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-sm">
                 <div className="overflow-x-auto">
                     <table className="w-full text-right border-collapse">
@@ -323,58 +350,47 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                                 </tr>
                             ) : filteredRecords.length === 0 ? (
                                 <tr>
-                                    <td colSpan={11} className="p-8 text-center text-slate-400 font-normal">لا توجد ساعات إضافية مسجلة</td>
+                                    <td colSpan={11} className="p-8 text-center text-slate-400 font-normal">لا توجد ساعات إضافية مسجلة ابتداءً من 12 ديسمبر 2026</td>
                                 </tr>
                             ) : (
                                 filteredRecords.map((item) => (
                                     <tr key={item.id} className="hover:bg-slate-50/40 transition-colors">
-                                        
-                                        {/* اسم المترشح */}
                                         <td className="p-3.5 font-medium text-slate-800">
                                             {item.student_name}
-                                            {item.notes && <p className="text-[10px] text-slate-400 font-normal mt-0.5">{item.notes}</p>}
                                         </td>
 
-                                        {/* المدرب */}
                                         <td className="p-3.5 font-medium text-slate-700">
                                             <span className="flex items-center gap-1.5">
                                                 {item.instructor_name}
                                             </span>
                                         </td>
 
-                                        {/* الوكالة */}
                                         <td className="p-3.5">
                                             <span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md text-[11px]">
                                                 {item.agency_name}
                                             </span>
                                         </td>
 
-                                        {/* وقت البداية */}
                                         <td className="p-3.5 text-slate-600 font-medium dir-ltr text-right">
                                             {item.start_time.slice(0, 5)}
                                         </td>
 
-                                        {/* وقت النهاية */}
                                         <td className="p-3.5 text-slate-600 font-medium dir-ltr text-right">
                                             {item.end_time.slice(0, 5)}
                                         </td>
 
-                                        {/* مجموع ساعات الحصة */}
                                         <td className="p-3.5 font-semibold text-emerald-600">
                                             {formatDuration(item.total_hours)}
                                         </td>
 
-                                        {/* ثمن الساعة */}
                                         <td className="p-3.5 text-slate-500">
                                             {item.hourly_rate} DH
                                         </td>
 
-                                        {/* المجموع المالي للحصة */}
                                         <td className="p-3.5 font-bold text-slate-900">
                                             {Math.round(Number(item.total_amount))} DH
                                         </td>
 
-                                        {/* 🔘 عمود حالة الدفع: غير مدفوعة قابلة للنقر لمرة واحدة، وتم الدفع ثابتة لا تتغير */}
                                         <td className="p-3.5 text-center">
                                             {item.status === 'paid' ? (
                                                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500 text-white border border-emerald-600 shadow-sm select-none">
@@ -383,6 +399,7 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                                                 </span>
                                             ) : (
                                                 <button
+                                                    type="button"
                                                     onClick={() => handleMarkAsPaid(item.id, item.status)}
                                                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold transition-all active:scale-95 cursor-pointer bg-amber-50 text-amber-700 border border-amber-300 hover:bg-amber-100 hover:border-amber-400"
                                                     title="انقر لتأكيد الدفع"
@@ -393,15 +410,14 @@ export default function ManagerExtraHours({ selectedAgency }: Props) {
                                             )}
                                         </td>
 
-                                        {/* التاريخ */}
                                         <td className="p-3.5 text-slate-400 font-normal">
                                             {item.log_date}
                                         </td>
 
-                                        {/* زر الحذف */}
                                         <td className="p-3.5 text-center">
                                             <button
-                                                onClick={() => handleDelete(item.id)}
+                                                type="button"
+                                                onClick={() => handleDelete(item)}
                                                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                                 title="حذف"
                                             >

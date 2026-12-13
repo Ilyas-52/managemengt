@@ -1,8 +1,8 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Clock, Plus, User, Coins, Calendar, Trash2, Pencil } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { Student } from '@/types/dashboard';
+import { Student, ExamResult } from '@/types/dashboard';
 
 interface ExtraHourRecord {
     id: string;
@@ -26,13 +26,41 @@ interface Props {
     agenceId?: string;
     agenceName?: string;
     students?: Student[];
+    examResults?: ExamResult[];
 }
 
-export default function PracticalExtraHours({ selectedAgency, instructorName, agenceId, agenceName, students = [] }: Props) {
+const INCOME_START_DATE = '2026-12-12';
+
+const getMondayString = (d: string): string => {
+    const [year, month, day] = d.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    const dow = date.getDay();
+    if (dow === 0) {
+        date.setDate(date.getDate() + 1);
+    } else {
+        date.setDate(date.getDate() - dow + 1);
+    }
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
+export default function PracticalExtraHours({
+    selectedAgency,
+    instructorName,
+    agenceId,
+    agenceName,
+    students = [],
+    examResults = []
+}: Props) {
+    void students;
     const [loading, setLoading] = useState(false);
     const [fetchingLogs, setFetchingLogs] = useState(true);
     const [myLogs, setMyLogs] = useState<ExtraHourRecord[]>([]);
     const [editingId, setEditingId] = useState<string | null>(null);
+    const [editingPreviousLedgerMatch, setEditingPreviousLedgerMatch] = useState<{
+        student_name: string;
+        amount: number;
+        log_date: string;
+    } | null>(null);
 
     const [formData, setFormData] = useState({
         student_name: '',
@@ -48,7 +76,24 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
     const currentAgenceId = agenceId || selectedAgency?.id || null;
     const currentInstructor = instructorName || 'المدرب';
 
-    // 🚀 جلب الساعات الإضافية المسجلة الخاصة بهاد المدرب
+    const activeStudents = useMemo(() => {
+        return students.filter((s) => {
+            const fullName = `${s.first_name} ${s.last_name}`.trim().toLowerCase();
+            const res = examResults.find(
+                (r) =>
+                    r.student_id === s.id ||
+                    (r.student_name && r.student_name.trim().toLowerCase() === fullName)
+            );
+
+            if (!res) return true;
+
+            const hasTheoryPass = res.theory_result === 'admis' || res.theory_result_2 === 'admis';
+            const hasPracticalPass = res.practical_result === 'admis' || res.practical_result_2 === 'admis';
+
+            return !(hasTheoryPass && hasPracticalPass);
+        });
+    }, [students, examResults]);
+
     const fetchMyExtraHours = useCallback(async () => {
         setFetchingLogs(true);
         try {
@@ -82,17 +127,15 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
         fetchMyExtraHours();
     }, [fetchMyExtraHours]);
 
-    // ⏱️ دالة حساب الدقائق الإجمالية بين البداية والنهاية
     const getDurationInMinutes = (start: string, end: string): number => {
         if (!start || !end) return 0;
         const [startH, startM] = start.split(':').map(Number);
-        const [endM, endH] = [end.split(':')[1], end.split(':')[0]].map(Number);
+        const [endH, endM] = end.split(':').map(Number);
         const startMins = startH * 60 + startM;
         const endMins = endH * 60 + endM;
         return endMins > startMins ? endMins - startMins : 0;
     };
 
-    // 🎯 دالة تحويل الدقائق إلى تنسيق بشري مفهوم (مثلاً: 125 دقيقة -> 2h 05m)
     const formatDuration = (totalMins: number): string => {
         if (!totalMins || totalMins <= 0) return '0h 00m';
         const hours = Math.floor(totalMins / 60);
@@ -102,19 +145,94 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
         return `${hours}h ${mins < 10 ? '0' : ''}${mins}m`;
     };
 
-    // تحويل رقم الساعات المخزن ف الداتابيز (العشري) إلى ساعات ودقائق واضحة
     const displayStoredHours = (hoursDecimal: number): string => {
         if (!hoursDecimal || hoursDecimal <= 0) return '0h 00m';
         const totalMinutes = Math.round(Number(hoursDecimal) * 60);
         return formatDuration(totalMinutes);
     };
 
+    const deleteMatchingLedgerRow = async (params: {
+        studentName: string;
+        amount: number;
+        logDate: string;
+    }) => {
+        const { studentName, amount, logDate } = params;
+        let delQuery = supabase
+            .from('petty_cash_ledger')
+            .delete()
+            .eq('type', 'recette')
+            .eq('category', 'heures_supp')
+            .eq('amount', amount)
+            .eq('student_name', studentName)
+            .eq('week_start_date', getMondayString(logDate));
+
+        if (currentAgenceId) {
+            delQuery = delQuery.eq('agence_id', currentAgenceId);
+        }
+
+        await delQuery;
+    };
+
+    const syncExtraHourToIncomeLedger = async (params: {
+    finalStudentName: string;
+    totalAmount: number;
+    logDate: string;
+    previousMatch?: {
+        student_name: string;
+        amount: number;
+        log_date: string;
+    } | null;
+}) => {
+    const { finalStudentName, totalAmount, logDate, previousMatch } = params;
+
+    if (previousMatch) {
+        await deleteMatchingLedgerRow({
+            studentName: previousMatch.student_name,
+            amount: previousMatch.amount,
+            logDate: previousMatch.log_date,
+        });
+    }
+
+    if (logDate >= INCOME_START_DATE && totalAmount > 0) {
+        const now = new Date();
+        const hours = String(now.getHours()).padStart(2, '0');
+        const minutes = String(now.getMinutes()).padStart(2, '0');
+        const seconds = String(now.getSeconds()).padStart(2, '0');
+        const createdAtWithCurrentTime = `${logDate}T${hours}:${minutes}:${seconds}`;
+
+        const { error: ledgerErr } = await supabase.from('petty_cash_ledger').insert([
+            {
+                type: 'recette',
+                category: 'heures_supp',
+                amount: totalAmount,
+                student_name: finalStudentName,
+                week_start_date: getMondayString(logDate),
+                staff_name: currentInstructor,
+                agence_id: currentAgenceId,
+                created_at: createdAtWithCurrentTime,
+            },
+        ]);
+
+        if (ledgerErr) {
+            throw new Error('فشل تحويل المبلغ للمداخيل: ' + ledgerErr.message);
+        }
+    }
+};
+
     const handleEdit = (item: ExtraHourRecord) => {
         setEditingId(item.id);
         const isExternal = item.student_name.startsWith('👤 خارجي:');
+        const cleanExternal = isExternal ? item.student_name.replace('👤 خارجي:', '').trim() : '';
+
+        setEditingPreviousLedgerMatch({
+            student_name: item.student_name,
+            amount: Math.round(Number(item.total_amount) || 0),
+            log_date: item.log_date,
+        });
+
         setFormData({
             student_name: isExternal ? 'EXTERNAL_CANDIDATE' : item.student_name,
-            external_name: isExternal ? item.student_name.replace('👤 خارجي: ', '') : '',
+            external_name: cleanExternal,
             start_time: item.start_time.slice(0, 5),
             end_time: item.end_time.slice(0, 5),
             hourly_rate: String(item.hourly_rate) === '90' ? '90' : '100',
@@ -125,7 +243,7 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        
+
         const durationMinutes = getDurationInMinutes(formData.start_time, formData.end_time);
 
         if (durationMinutes <= 0) {
@@ -138,7 +256,7 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
             return;
         }
 
-        // الحساب العشري الدقيق للساعات والمبلغ
+        const isExternal = formData.student_name === 'EXTERNAL_CANDIDATE';
         const totalHoursDecimal = Number((durationMinutes / 60).toFixed(4));
         const totalAmount = Math.round(totalHoursDecimal * (Number(formData.hourly_rate) || 0));
         const readableTime = formatDuration(durationMinutes);
@@ -146,8 +264,8 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
         setLoading(true);
 
         try {
-            const finalStudentName = formData.student_name === 'EXTERNAL_CANDIDATE' 
-                ? `👤 خارجي: ${formData.external_name || 'بدون اسم'}`
+            const finalStudentName = isExternal
+                ? `👤 خارجي: ${formData.external_name?.trim() || 'بدون اسم'}`
                 : formData.student_name;
 
             const payload: any = {
@@ -158,7 +276,6 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
                 total_hours: totalHoursDecimal,
                 total_amount: totalAmount,
                 log_date: formData.log_date,
-                notes: formData.notes,
                 instructor_name: currentInstructor,
                 agency_name: currentAgencyName,
                 agence_id: currentAgenceId
@@ -167,11 +284,27 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
             if (editingId) {
                 const { error } = await supabase.from('extra_hours').update(payload).eq('id', editingId);
                 if (error) throw error;
-                alert('✅ تم التعديل بنجاح');
+
+                await syncExtraHourToIncomeLedger({
+                    finalStudentName,
+                    totalAmount,
+                    logDate: formData.log_date,
+                    previousMatch: editingPreviousLedgerMatch,
+                });
+
+                alert('✅ تم التعديل وتحويل المبلغ للمداخيل بنجاح');
             } else {
                 payload.status = 'pending';
-                const { error } = await supabase.from('extra_hours').insert([payload]);
+                const { error } = await supabase
+                    .from('extra_hours')
+                    .insert([payload]);
                 if (error) throw error;
+
+                await syncExtraHourToIncomeLedger({
+                    finalStudentName,
+                    totalAmount,
+                    logDate: formData.log_date,
+                });
 
                 await supabase.from('notifications').insert([{
                     agence_id: currentAgenceId,
@@ -183,10 +316,11 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
                     is_read: false
                 }]);
 
-                alert('✅ تم التسجيل بنجاح');
+                alert('✅ تم التسجيل وتحويل المبلغ للمداخيل بنجاح');
             }
 
             setEditingId(null);
+            setEditingPreviousLedgerMatch(null);
             setFormData({
                 student_name: '',
                 external_name: '',
@@ -206,13 +340,23 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
         }
     };
 
-    const handleDeleteLog = async (id: string) => {
+    const handleDeleteLog = async (item: ExtraHourRecord) => {
         if (!confirm("هل أنت متأكد من حذف هذا التسجيل؟")) return;
         try {
-            const { error } = await supabase.from('extra_hours').delete().eq('id', id);
+            const { error } = await supabase.from('extra_hours').delete().eq('id', item.id);
             if (error) throw error;
-            setMyLogs(prev => prev.filter(item => item.id !== id));
-            if (editingId === id) setEditingId(null);
+
+            await deleteMatchingLedgerRow({
+                studentName: item.student_name,
+                amount: Math.round(Number(item.total_amount) || 0),
+                logDate: item.log_date,
+            });
+
+            setMyLogs(prev => prev.filter(row => row.id !== item.id));
+            if (editingId === item.id) {
+                setEditingId(null);
+                setEditingPreviousLedgerMatch(null);
+            }
         } catch (err: any) {
             alert("خطأ في الحذف: " + err.message);
         }
@@ -220,8 +364,8 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
 
     return (
         <div className="max-w-2xl mx-auto space-y-6 text-right font-medium" dir="rtl">
-            
-            {/* 📝 الفورم */}
+
+            {/* الفورم */}
             <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-7 shadow-sm">
                 <div className="flex items-center gap-3 pb-5 mb-6 border-b border-slate-100">
                     <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center">
@@ -248,7 +392,7 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
                             <option value="">— اختر اسم المترشح —</option>
                             <option value="EXTERNAL_CANDIDATE" className="text-orange-600 font-bold">👤 مترشح خارجي (ساعات إضافية)</option>
                             <optgroup label="مترشحي المؤسسة">
-                                {students.map(s => (
+                                {activeStudents.map(s => (
                                     <option key={s.id} value={`${s.first_name} ${s.last_name}`}>
                                         {s.first_name} {s.last_name}
                                     </option>
@@ -345,7 +489,7 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
                 </form>
             </div>
 
-            {/* 📊 الجدول */}
+            {/* الجدول */}
             <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-sm space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 px-1">
                     <h3 className="text-sm font-bold text-slate-800">سجل الساعات الإضافية المسجلة</h3>
@@ -388,7 +532,6 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
                                             {Math.round(Number(item.total_amount))} DH
                                         </td>
 
-                                        {/* 🏷️ عمود الحالة للعرض فقط (بدون أي أزرار تفاعلية) */}
                                         <td className="p-3 text-center">
                                             {item.status === 'paid' ? (
                                                 <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200/60 px-2.5 py-1 rounded-full text-[10px] font-bold select-none">
@@ -407,6 +550,7 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
                                         <td className="p-3 text-center">
                                             <div className="flex items-center justify-center gap-2">
                                                 <button
+                                                    type="button"
                                                     onClick={() => handleEdit(item)}
                                                     className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
                                                     title="تعديل"
@@ -414,7 +558,8 @@ export default function PracticalExtraHours({ selectedAgency, instructorName, ag
                                                     <Pencil size={14} />
                                                 </button>
                                                 <button
-                                                    onClick={() => handleDeleteLog(item.id)}
+                                                    type="button"
+                                                    onClick={() => handleDeleteLog(item)}
                                                     className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                                     title="حذف"
                                                 >

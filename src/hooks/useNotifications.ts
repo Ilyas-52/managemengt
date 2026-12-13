@@ -10,6 +10,9 @@ const VEHICLE_AGENCY_MAP: { vehicle: string; agency: string }[] = [
     { vehicle: 'Dacia Sandero', agency: 'Azghar' },
 ];
 
+// 📅 تاريخ بداية تطبيق التنبيهات المثبتة لعقد التكوين ونهاية التكوين (ابتداءً من 14 دجنبر 2026 فما فوق)
+const TRAINING_ALERTS_START_DATE = new Date('2026-12-14T00:00:00');
+
 export function useNotifications(agencyName: string) {
     const [notifications, setNotifications] = useState<Notification[]>([]);
     const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -215,6 +218,9 @@ export function useNotifications(agencyName: string) {
             if (!baseDateStr) continue;
             const regDate = new Date(baseDateStr);
             if (isNaN(regDate.getTime())) continue;
+
+            // 🛡️ استبعاد المترشحين المسجلين قبل 14 دجنبر 2026 من التنبيهات المثبتة
+            if (regDate.getTime() < TRAINING_ALERTS_START_DATE.getTime()) continue;
 
             const diffDays = Math.floor((now.getTime() - regDate.getTime()) / (1000 * 60 * 60 * 24));
             const fullName = `${s.first_name || ''} ${s.last_name || ''}`.trim();

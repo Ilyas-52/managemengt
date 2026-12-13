@@ -1,6 +1,7 @@
 'use client';
-import { useState } from 'react';
-import { MessageSquareWarning, CarFront, GraduationCap, ChevronRight, CheckCircle2, Bike, Clock } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { CarFront, GraduationCap, ChevronRight, CheckCircle2, Bike, Clock } from 'lucide-react';
+import { ExamResult } from '@/types/dashboard';
 
 interface Student {
     id: string;
@@ -8,7 +9,7 @@ interface Student {
     last_name: string;
     pratique_note?: string;
     registration_date?: string;
-    created_at?: string; // 🚀 المسمار: رجعناها _date باش تطابق الداتابيز
+    created_at?: string;
 }
 
 interface ModalProps {
@@ -16,16 +17,37 @@ interface ModalProps {
     setShowModal: (val: null) => void;
     students: Student[];
     addOrUpdateStudent: (name: string) => void;
+    examResults?: ExamResult[];
 }
 
 export default function HamzaPlanningModal({
     showModal,
     setShowModal,
     students,
-    addOrUpdateStudent
+    addOrUpdateStudent,
+    examResults = []
 }: ModalProps) {
     const [step, setStep] = useState<'list' | 'reason' | 'count'>('list');
     const [selectedReason, setSelectedReason] = useState('');
+
+    // ✅ استبعاد التلميذ اللي عندو نجاح نظري + نجاح تطبيقي (جوج نجاحات) من قائمة التطبيقي فقط
+    const activeStudents = useMemo(() => {
+        return students.filter((s) => {
+            const fullName = `${s.first_name} ${s.last_name}`.trim().toLowerCase();
+            const res = examResults.find(
+                (r) =>
+                    r.student_id === s.id ||
+                    (r.student_name && r.student_name.trim().toLowerCase() === fullName)
+            );
+
+            if (!res) return true;
+
+            const hasTheoryPass = res.theory_result === 'admis' || res.theory_result_2 === 'admis';
+            const hasPracticalPass = res.practical_result === 'admis' || res.practical_result_2 === 'admis';
+
+            return !(hasTheoryPass && hasPracticalPass);
+        });
+    }, [students, examResults]);
 
     if (!showModal) return null;
 
@@ -73,7 +95,7 @@ export default function HamzaPlanningModal({
                                 <CarFront size={24} /> ⚠️ غياب السيارة
                             </button>
 
-                            {students.map(s => (
+                            {activeStudents.map(s => (
                                 <div key={s.id} className="relative group">
                                     <button
                                         onClick={() => {

@@ -1,14 +1,16 @@
 'use client';
+import { useMemo } from 'react';
 import { CheckCircle2, PlusCircle, Clock } from 'lucide-react';
-import { Student, AttendanceRecord } from '@/types/dashboard';
+import { Student, AttendanceRecord, ExamResult } from '@/types/dashboard';
 
 interface Props {
     students: Student[];
     attendanceData: AttendanceRecord[];
     toggleLesson: (studentId: string, name: string, lessonNum: number, currentStatus: boolean) => Promise<void>;
+    examResults?: ExamResult[];
 }
 
-export default function HamzaAttendance({ students, attendanceData, toggleLesson }: Props) {
+export default function HamzaAttendance({ students, attendanceData, toggleLesson, examResults = [] }: Props) {
     const baseLessons = 12;
 
     // 🕵️‍♂️ دالة مساعدة ذكية: النهار من يوسف والساعة من السيرفر (بيطون)
@@ -30,13 +32,36 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
         return `${datePart} - ${timePart}`;
     };
 
+    // ✅ استبعاد التلميذ اللي عندو نجاح نظري + نجاح تطبيقي (جوج نجاحات) من صفحات التطبيقي فقط
+    const activeStudents = useMemo(() => {
+        const studentName = `${students[0]?.first_name || ''} ${students[0]?.last_name || ''}`.trim();
+        void studentName;
+
+        return students.filter((student) => {
+            const fullName = `${student.first_name} ${student.last_name}`.trim().toLowerCase();
+            const res = examResults.find(
+                (r) =>
+                    r.student_id === student.id ||
+                    (r.student_name && r.student_name.trim().toLowerCase() === fullName)
+            );
+
+            if (!res) return true;
+
+            const hasTheoryPass = res.theory_result === 'admis' || res.theory_result_2 === 'admis';
+            const hasPracticalPass = res.practical_result === 'admis' || res.practical_result_2 === 'admis';
+
+            // إيلا نجح فـ النظري ونجح فـ التطبيقي (جوج نجاحات) كنحيدوه من التطبيقي
+            return !(hasTheoryPass && hasPracticalPass);
+        });
+    }, [students, examResults]);
+
     return (
         <div className="space-y-6">
             <h2 className="text-xl font-black text-[#04b55f] italic uppercase px-2">✅ تتبع الحصص المنجزة</h2>
 
             {/* 📱 نسخة التليفون */}
             <div className="grid grid-cols-1 gap-4 sm:hidden text-right" dir="rtl">
-                {students.map((student) => {
+                {activeStudents.map((student) => {
                     const name = `${student.first_name} ${student.last_name}`;
                     const record = attendanceData.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                     const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
@@ -111,7 +136,7 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                         </thead>
 
                         <tbody>
-                            {students.map((student) => {
+                            {activeStudents.map((student) => {
                                 const name = `${student.first_name} ${student.last_name}`;
                                 const record = attendanceData.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                                 const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];

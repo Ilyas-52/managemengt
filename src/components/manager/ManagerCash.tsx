@@ -1,218 +1,278 @@
 'use client';
-import { CircleDollarSign, Calendar, Clock, ArrowUpRight, ArrowDownRight, Printer, FileText } from 'lucide-react';
+
+import { useMemo } from 'react';
+import { CircleDollarSign, Calendar, Clock, ArrowUpRight, Printer } from 'lucide-react';
 
 import { CashRecord, Agency } from '@/types/dashboard';
 
 interface Props {
     balance: number;
     ledger: CashRecord[];
-    previousBalance: number;
+    previousBalance?: number;
     selectedAgency?: Agency | null;
     instructorName?: string;
 }
 
-export default function ManagerCash({ balance, ledger, previousBalance, selectedAgency, instructorName }: Props) {
-    const translateCategory = (cat: any) => {
-        const mapping: { [key: string]: string } = {
-            'transport_exam': 'نقل الامتحان',
-            'heures_supp': 'ساعات إضافية',
-            'younnes_zeriah': 'يونس زرياح',
-            'fuel': 'بنزين',
-            'wash': 'غسيل السيارة',
-            'repair': 'إصلاح / صيانة',
-            'moniteur': '👤 المونيتور' // الزيادة الجديدة هنا لتقارير المدير
+const INCOME_START_DATE = '2026-12-12';
+
+export default function ManagerCash({ ledger, selectedAgency, instructorName }: Props) {
+    const incomeLedger = useMemo(() => {
+        return (ledger || []).filter((entry) => {
+            if (entry.type !== 'recette') return false;
+            const entryDate = entry.created_at ? entry.created_at.split('T')[0] : '';
+            const weekDateVal = entry.week_start_date || '';
+            return entryDate >= INCOME_START_DATE || weekDateVal >= INCOME_START_DATE;
+        });
+    }, [ledger]);
+
+    const totalIncome = useMemo(() => {
+        return incomeLedger.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
+    }, [incomeLedger]);
+
+    const translateCategory = (cat: string) => {
+        const mapping: Record<string, string> = {
+            transport_exam: 'نقل الامتحان',
+            younnes_zeriah: 'يونس زرياح',
+            tour_honneur: 'دورة شرفية',
+            exam_fee: 'واجب الامتحان',
+            heures_supp: 'ساعات إضافية',
         };
         return mapping[cat] || cat;
     };
 
-    // 🚀 دالة طباعة كشف الحساب (المداخيل والمصاريف) - نسخة الأندرويد المضمونة
+    const getContributorLabel = (entry: CashRecord) => {
+        if (entry.category === 'younnes_zeriah') {
+            return 'يونس زرياح';
+        }
+        if (entry.student_name === 'EXTERNAL_CANDIDATE') {
+            return `👤 خارجي: ${(entry as any).external_name || 'بدون اسم'}`;
+        }
+        return entry.student_name?.trim() || translateCategory(entry.category);
+    };
+
     const handlePrintCash = () => {
-        const previousBalanceRow = previousBalance !== 0 ? `
-    <tr>
-        <td style="text-align:right; font-weight: 500;">📦 رصيد من الأسابيع السابقة</td>
-        <td style="color: #64748b;">رصيد سابق</td>
-        <td style="color: #64748b; font-weight: 700;">رصيد منقول</td>
-        <td style="color: #94a3b8;">--</td>
-        <td style="font-weight: 900; color: ${previousBalance >= 0 ? '#04b55f' : '#ef4444'};">
-            ${previousBalance >= 0 ? '+' : ''}${previousBalance} DH
-        </td>
-    </tr>
-` : '';
+        const agencyLabel = selectedAgency?.name || 'الوكالة';
+        const instructorLabel = instructorName ? ` — المدرب: ${instructorName}` : '';
 
-        const rows = ledger.map(entry => {
-            const date = new Date(entry.created_at).toLocaleDateString('ar-MA');
-            const type = entry.type === 'recette' ? 'مدخول (+)' : 'مصروف (-)';
-            const color = entry.type === 'recette' ? '#04b55f' : '#ef4444';
+        const rows = incomeLedger
+            .map((entry, idx) => {
+                const date = entry.created_at
+                    ? new Date(entry.created_at).toLocaleDateString('ar-MA')
+                    : '--';
+                const time = entry.created_at
+                    ? new Date(entry.created_at).toLocaleTimeString('ar-MA', { hour: '2-digit', minute: '2-digit' })
+                    : '';
 
-            // 🚀 المسمار: تحديد السمية اللي غاتطبع (داخلية أو خارجية)
-            const displayName = entry.student_name === 'EXTERNAL_CANDIDATE'
-                ? `👤 خارجي: ${entry.external_name || 'بدون اسم'}`
-                : (entry.student_name || 'مصاريف عامة');
+                return `
+                    <tr>
+                        <td>${idx + 1}</td>
+                        <td style="text-align:right; font-weight: bold;">${getContributorLabel(entry)}</td>
+                        <td style="color:#04b55f; font-weight: 700;">${translateCategory(entry.category)}</td>
+                        <td>${date} ${time}</td>
+                        <td style="font-weight: 900; color:#04b55f;">+${Number(entry.amount) || 0} DH</td>
+                    </tr>
+                `;
+            })
+            .join('');
 
-            return `
-        <tr>
-            <td style="text-align:right; font-weight: bold;">${displayName}</td>
-            <td>${translateCategory(entry.category)}</td>
-            <td style="color: ${color}; font-weight: 900;">${type}</td>
-            <td>${date}</td>
-            <td style="font-weight: 900;">${entry.amount} DH</td>
-        </tr>
-    `;
-        }).join('');
+        const emptyRow = `
+            <tr>
+                <td colspan="5" style="padding:20px; color:#64748b; font-weight:bold;">
+                    لا توجد مداخيل مسجلة ابتداءً من 12 ديسمبر 2026
+                </td>
+            </tr>
+        `;
 
-        const finalRows = previousBalanceRow + rows;
-
-        // ✅ المسمار: كرينا Iframe مخفي فـ بلاصة window.open (مضمون للأندرويد)
         const iframe = document.createElement('iframe');
-        iframe.style.display = 'none';
+        iframe.style.position = 'fixed';
+        iframe.style.right = '0';
+        iframe.style.bottom = '0';
+        iframe.style.width = '0';
+        iframe.style.height = '0';
+        iframe.style.border = '0';
         document.body.appendChild(iframe);
-        const printWindow = iframe.contentWindow;
 
-        if (!printWindow) return;
+        const printWindow = iframe.contentWindow;
+        if (!printWindow) {
+            document.body.removeChild(iframe);
+            return;
+        }
 
         printWindow.document.write(`
-    <html dir="rtl">
-    <head>
-        <title>تقرير الصندوق - Auto Ecole ${selectedAgency?.name || 'Boudinar'}</title>
-        <style>
-            @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
-            body { font-family: 'Tajawal', sans-serif; padding: 30px; }
-            .header { text-align: center; border-bottom: 5px solid #04b55f; padding-bottom: 20px; margin-bottom: 30px; }
-            .header h1 { margin: 0; font-weight: 900; }
-            .balance-box { background: #f8f9fa; border: 2px solid #000; padding: 15px; display: inline-block; margin-bottom: 20px; border-radius: 10px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-            th, td { border: 1px solid #ddd; padding: 12px; text-align: center; font-size: 14px; }
-            th { background-color: #000; color: #fff; }
-            .footer { margin-top: 30px; font-size: 10px; opacity: 0.6; text-align: left; }
-        </style>
-    </head>
-    <body>
-        <div class="header">
-            <h1>Auto Ecole ${selectedAgency?.name || 'Boudinar'}</h1>
-            <h2>تقرير المداخيل والمصاريف</h2>
-        </div>
-        
-        <div class="balance-box">
-            <strong>الرصيد الحالي المتبقي:</strong> 
-            <span style="color:#04b55f; font-size: 20px;"> ${balance} DH</span>
-        </div>
+            <html dir="rtl" lang="ar">
+            <head>
+                <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                <title>تقرير المداخيل - ${agencyLabel}</title>
+                <style>
+                    @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
+                    * { box-sizing: border-box; }
+                    body {
+                        font-family: 'Tajawal', sans-serif;
+                        padding: 20px;
+                        margin: 0;
+                        color: #0f172a;
+                        background: #ffffff;
+                    }
+                    .header {
+                        text-align: center;
+                        border-bottom: 4px solid #04b55f;
+                        padding-bottom: 14px;
+                        margin-bottom: 20px;
+                    }
+                    .header h1 { margin: 0; font-weight: 900; font-size: 22px; }
+                    .header p { margin: 6px 0 0; font-size: 13px; color: #475569; font-weight: 700; }
+                    .summary {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 12px;
+                        margin-bottom: 18px;
+                    }
+                    .box {
+                        flex: 1 1 180px;
+                        background: #f8fafc;
+                        border: 1.5px solid #cbd5e1;
+                        padding: 12px 16px;
+                        border-radius: 12px;
+                    }
+                    .box span { display: block; font-size: 12px; color: #64748b; font-weight: 700; }
+                    .box strong { font-size: 20px; color: #04b55f; font-weight: 900; }
+                    .table-wrap { width: 100%; overflow-x: auto; }
+                    table { width: 100%; border-collapse: collapse; min-width: 480px; }
+                    th, td {
+                        border: 1px solid #e2e8f0;
+                        padding: 10px 8px;
+                        text-align: center;
+                        font-size: 12px;
+                    }
+                    th { background-color: #0f172a; color: #ffffff; font-weight: 900; }
+                    tr:nth-child(even) td { background-color: #f8fafc; }
+                    .footer {
+                        margin-top: 20px;
+                        font-size: 11px;
+                        color: #64748b;
+                        text-align: left;
+                    }
+                    @media print {
+                        body { padding: 10px; }
+                        .table-wrap { overflow: visible; }
+                        table { min-width: 100%; }
+                    }
+                </style>
+            </head>
+            <body>
+                <div class="header">
+                    <h1>${agencyLabel}${instructorLabel}</h1>
+                    <p>تقرير المداخيل (ابتداءً من 12 ديسمبر 2026)</p>
+                </div>
 
-        <table>
-            <thead>
-                <tr>
-                    <th>المرشح / التفاصيل</th>
-                    <th>التصنيف</th>
-                    <th>النوع</th>
-                    <th>التاريخ</th>
-                    <th>المبلغ</th>
-                </tr>
-            </thead>
-            <tbody>${finalRows}</tbody>
-        </table>
+                <div class="summary">
+                    <div class="box">
+                        <span>مجموع المداخيل</span>
+                        <strong>${totalIncome} DH</strong>
+                    </div>
+                    <div class="box">
+                        <span>عدد العمليات</span>
+                        <strong style="color:#0f172a;">${incomeLedger.length}</strong>
+                    </div>
+                </div>
 
-        <div class="footer">تم استخراج التقرير في: ${new Date().toLocaleString('ar-MA')}</div>
-        <script>
-            window.onload = () => { 
-                setTimeout(() => { 
-                    window.print(); 
-                }, 1000); 
-            };
-        </script>
-    </body>
-    </html>
-`);
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>التلميذ / المعني</th>
+                                <th>النوع</th>
+                                <th>التاريخ والوقت</th>
+                                <th>المبلغ</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows || emptyRow}</tbody>
+                    </table>
+                </div>
+
+                <div class="footer">تم استخراج التقرير في: ${new Date().toLocaleString('ar-MA')}</div>
+                <script>
+                    window.onload = function () {
+                        setTimeout(function () {
+                            window.focus();
+                            window.print();
+                        }, 600);
+                    };
+                </script>
+            </body>
+            </html>
+        `);
 
         printWindow.document.close();
 
-        // مسح الـ Iframe من الكود ملي تسالي الطباعة باش ما يتقلش الصفحة
         setTimeout(() => {
             if (document.body.contains(iframe)) {
                 document.body.removeChild(iframe);
             }
-        }, 5000);
+        }, 6000);
     };
 
     return (
         <div className="space-y-6 animate-in fade-in duration-500 font-black italic uppercase tracking-tighter text-right" dir="rtl">
-
-            {/* 🔝 بوطونة استخراج PDF ف الراس */}
-            <div className="flex justify-between items-center px-2">
+            {/* رأس الصفحة + بوطونة تقرير PDF */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-2">
                 <h2 className="text-sm font-black text-slate-800 flex items-center gap-2">
-                    <CircleDollarSign size={18} className="text-[#04b55f]" /> الحالة المالية
+                    <CircleDollarSign size={18} className="text-[#04b55f]" /> مداخيل التطبيقي
                 </h2>
                 <button
+                    type="button"
                     onClick={handlePrintCash}
-                    className="flex items-center gap-2 bg-slate-900 text-white px-5 py-3 rounded-2xl text-[10px] font-black shadow-lg hover:bg-black transition-all active:scale-95"
+                    className="w-full sm:w-auto flex items-center justify-center gap-2 bg-slate-900 text-white px-5 py-3 rounded-2xl text-[11px] font-black shadow-lg hover:bg-[#04b55f] transition-all active:scale-95"
                 >
-                    <Printer size={14} /> تقرير المداخيل والمصاريف
+                    <Printer size={15} /> تقرير المداخيل (PDF)
                 </button>
             </div>
 
-            {/* ── الكارد ديال الرصيد ── */}
-            <div className="bg-white border-2 border-slate-50 p-10 rounded-[45px] shadow-sm relative overflow-hidden group">
-                <div className="relative z-10 w-2/3">
-                    <span className="text-[10px] text-slate-400 tracking-[0.2em] block mb-2 font-black">رصيد الصندوق الحالي</span>
+            {/* الكارد ديال مجموع المداخيل */}
+            <div className="bg-white border-2 border-slate-50 p-6 sm:p-10 rounded-[35px] sm:rounded-[45px] shadow-sm relative overflow-hidden">
+                <div className="relative z-10 w-full sm:w-2/3">
+                    <span className="text-[10px] text-slate-400 tracking-[0.2em] block mb-2 font-black">
+                        مجموع المداخيل (من 12 ديسمبر 2026)
+                    </span>
                     <div className="flex items-baseline gap-2">
-                        <p className="text-6xl tabular-nums text-slate-900 leading-none">{balance}</p>
-                        <span className="text-xl text-[#04b55f] font-black">درهم</span>
+                        <p className="text-4xl sm:text-6xl tabular-nums text-slate-900 leading-none">{totalIncome}</p>
+                        <span className="text-lg sm:text-xl text-[#04b55f] font-black">درهم</span>
                     </div>
                 </div>
-                <div className="absolute left-8 top-1/2 -translate-y-1/2 opacity-10 text-[#04b55f]">
+                <div className="hidden sm:block absolute left-8 top-1/2 -translate-y-1/2 opacity-10 text-[#04b55f]">
                     <CircleDollarSign size={80} strokeWidth={1.5} />
                 </div>
             </div>
 
-            {/* ── سجل العمليات ── */}
-            <div className="bg-white border border-slate-50 rounded-[45px] p-8 shadow-md">
-                <div className="flex items-center gap-2 mb-8 pr-2 border-r-4 border-[#04b55f]">
-                    <h3 className="text-xs font-black text-slate-800 tracking-widest uppercase px-3">تقرير المداخيل والمصاريف</h3>
+            {/* سجل المداخيل */}
+            <div className="bg-white border border-slate-50 rounded-[35px] sm:rounded-[45px] p-5 sm:p-8 shadow-md">
+                <div className="flex items-center justify-between gap-2 mb-6 sm:mb-8 pr-2 border-r-4 border-[#04b55f]">
+                    <h3 className="text-xs font-black text-slate-800 tracking-widest uppercase px-3">سجل المداخيل</h3>
+                    <span className="text-[11px] font-black text-[#04b55f] bg-emerald-50 px-3 py-1 rounded-full">
+                        {incomeLedger.length} عملية
+                    </span>
                 </div>
 
                 <div className="overflow-x-auto w-full">
-                    <table className="w-full text-right" dir="rtl">
+                    <table className="w-full text-right min-w-[420px]" dir="rtl">
                         <thead className="text-[9px] text-slate-300 uppercase tracking-widest border-b border-slate-50 font-black italic">
                             <tr>
-                                <th className="pb-6 pr-4">المرشح / التفاصيل</th>
-                                <th className="pb-6 text-center">التصنيف</th>
-                                <th className="pb-6 text-center">النوع</th>
-                                <th className="pb-6 text-left pl-4">المبلغ</th>
+                                <th className="pb-4 sm:pb-6 pr-3 sm:pr-4">التلميذ / المعني</th>
+                                <th className="pb-4 sm:pb-6 text-center">التصنيف</th>
+                                <th className="pb-4 sm:pb-6 text-center">النوع</th>
+                                <th className="pb-4 sm:pb-6 text-left pl-3 sm:pl-4">المبلغ</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50 italic font-black">
-                            {/* 🚀 سطر الرصيد السابق كيبقى محمي كيفما هو */}
-                            {previousBalance !== 0 && (
-                                <tr className="border-b border-slate-50 bg-slate-50/30 italic">
-                                    <td className="py-5 pr-4">
-                                        <p className="text-[13px] font-semibold text-slate-700 leading-none">
-                                            📦 رصيد من الأسابيع السابقة
-                                        </p>
-                                    </td>
-                                    <td className="py-5 text-center">
-                                        <div className="mx-auto w-9 h-9 rounded-2xl flex items-center justify-center bg-slate-100 text-slate-400">
-                                            <FileText size={16} />
-                                        </div>
-                                    </td>
-                                    <td className="py-5 text-center text-[10px] font-bold text-slate-400 uppercase">رصيد سابق</td>
-                                    <td className={`py-5 pl-4 text-left font-black tabular-nums text-xl ${previousBalance >= 0 ? 'text-[#04b55f]' : 'text-red-500'}`}>
-                                        {previousBalance >= 0 ? '+' : ''}{previousBalance} <span className="text-[10px] opacity-40">درهم</span>
-                                    </td>
-                                </tr>
-                            )}
-
-                            {ledger.map((entry, idx) => (
-                                <tr key={idx} className="hover:bg-slate-50/80 transition-colors group">
-                                    <td className="py-5 pr-4">
+                            {incomeLedger.map((entry, idx) => (
+                                <tr key={entry.id || idx} className="hover:bg-slate-50/80 transition-colors group">
+                                    <td className="py-4 sm:py-5 pr-3 sm:pr-4">
                                         <p className="text-[12px] font-black text-slate-800 leading-none group-hover:text-[#04b55f] transition-colors uppercase">
-                                            {/* 🚀 مسمار الفرز الذكي المصلح للـ Manager: */}
-                                            {entry.student_name === 'EXTERNAL_CANDIDATE'
-                                                ? `👤 ${(entry as any).external_name || 'مترشح خارجي'}`
-                                                : entry.category === 'moniteur'
-                                                    ? `👤 أجرة المدرب (المونيتور)` // غي يـقشع المونيتور يـكتبها ليه نـيشان فـ الخانة الأولى
-                                                    : (entry.student_name || 'مصاريف عامة')
-                                            }
+                                            {getContributorLabel(entry)}
                                         </p>
 
-                                        <div className="flex flex-col gap-1 mt-2 opacity-40">
+                                        <div className="flex flex-wrap items-center gap-3 mt-2 opacity-50">
                                             <div className="flex items-center gap-1">
                                                 <Clock size={10} />
                                                 <span className="text-[8px] font-bold">
@@ -227,17 +287,27 @@ export default function ManagerCash({ balance, ledger, previousBalance, selected
                                             </div>
                                         </div>
                                     </td>
-                                    <td className="py-5 text-center">
-                                        <div className={`mx-auto w-9 h-9 rounded-2xl flex items-center justify-center ${entry.type === 'recette' ? 'bg-emerald-50 text-[#04b55f]' : 'bg-red-50 text-red-500'}`}>
-                                            {entry.type === 'recette' ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
+                                    <td className="py-4 sm:py-5 text-center">
+                                        <div className="mx-auto w-9 h-9 rounded-2xl flex items-center justify-center bg-emerald-50 text-[#04b55f]">
+                                            <ArrowUpRight size={16} />
                                         </div>
                                     </td>
-                                    <td className="py-5 text-center text-[10px] font-black text-slate-400">{translateCategory(entry.category)}</td>
-                                    <td className={`py-5 pl-4 text-left font-black tabular-nums ${entry.type === 'recette' ? 'text-[#04b55f] text-xl' : 'text-slate-900 text-xl'}`}>
-                                        {entry.type === 'recette' ? '+' : '-'}{entry.amount} <span className="text-[9px] opacity-30">درهم</span>
+                                    <td className="py-4 sm:py-5 text-center text-[10px] font-black text-slate-400">
+                                        {translateCategory(entry.category)}
+                                    </td>
+                                    <td className="py-4 sm:py-5 pl-3 sm:pl-4 text-left font-black tabular-nums text-[#04b55f] text-lg sm:text-xl whitespace-nowrap">
+                                        +{entry.amount} <span className="text-[9px] opacity-40">درهم</span>
                                     </td>
                                 </tr>
                             ))}
+
+                            {incomeLedger.length === 0 && (
+                                <tr>
+                                    <td colSpan={4} className="py-12 text-center text-xs font-black text-slate-400">
+                                        لا توجد مداخيل مسجلة ابتداءً من 12 ديسمبر 2026
+                                    </td>
+                                </tr>
+                            )}
                         </tbody>
                     </table>
                 </div>

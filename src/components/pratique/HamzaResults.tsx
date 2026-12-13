@@ -1,11 +1,12 @@
 'use client';
 import { useState } from 'react';
 import {
-    User, CheckCircle2, Save, Check, X,
-    GraduationCap, Car, BadgeDollarSign, Flag, LockIcon,
-    AlertCircle
+    User, CheckCircle2, Save,
+    GraduationCap, Car, LockIcon,
+    AlertCircle, Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { supabase } from '@/lib/supabase';
 
 import { Student, ExamResult } from '@/types/dashboard';
 
@@ -18,7 +19,8 @@ interface Props {
 
 export default function HamzaResults({ students, examResults, updateResult, selectedAgency }: Props) {
     const [localChanges, setLocalChanges] = useState<Record<string, Partial<ExamResult>>>({});
-    const [loading, setLoading] = useState<string | null>(null); // كايشد الـ ID ديال التلميذ اللي كيتحفظ دابا
+    const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
+    const [loading, setLoading] = useState<string | null>(null); // كايشد الـ ID ديال التلميذ اللي كيتحفظ أو كيتحذف دابا
 
     const handleLocalUpdate = (studentId: string, field: string, value: any) => {
         setLocalChanges((prev) => ({
@@ -30,11 +32,37 @@ export default function HamzaResults({ students, examResults, updateResult, sele
         }));
     };
 
+    const handleDeleteWinnerResult = async (studentId: string, studentName: string) => {
+        if (!window.confirm(`هل أنت متأكد من حذف سجل الامتحان للمترشح "${studentName}"؟`)) return;
+        setLoading(studentId);
+        try {
+            const { error } = await supabase
+                .from('exam_results')
+                .delete()
+                .eq('student_id', studentId);
+
+            if (error) throw error;
+
+            setHiddenIds((prev) => ({ ...prev, [studentId]: true }));
+            setLocalChanges((prev) => {
+                const copy = { ...prev };
+                delete copy[studentId];
+                return copy;
+            });
+        } catch (err: any) {
+            console.error("❌ Delete Error:", err.message);
+            alert("وقع مشكل فـ الحذف: " + err.message);
+        } finally {
+            setLoading(null);
+        }
+    };
+
     return (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6 pb-24 italic text-right" dir="rtl">
 
             {students
                 .filter(student =>
+                    !hiddenIds[student.id] &&
                     // ✅ الشرط 1: يكون عندو تاريخ امتحان مبرمج
                     (student.exam_date && student.exam_date.trim() !== '') &&
                     // ✅ الشرط 2: يكون تابع لهاد الوكالة
@@ -77,7 +105,7 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                         ${isWinner ? 'border-emerald-500 shadow-xl' : isTotalFailure ? 'border-red-500 opacity-90' : 'border-slate-100 shadow-sm'}`}>
 
                             {/* ── HEADER ── */}
-                            <div className={`px-6 py-5 flex justify-between items-center ${isWinner ? 'bg-emerald-50' : isTotalFailure ? 'bg-red-50' : 'bg-slate-50'}`}>
+                            <div className={`px-6 py-5 flex justify-between items-center gap-3 ${isWinner ? 'bg-emerald-50' : isTotalFailure ? 'bg-red-50' : 'bg-slate-50'}`}>
                                 <div className="flex items-center gap-4">
                                     <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm ${isWinner ? 'bg-emerald-500 text-white' : isTotalFailure ? 'bg-red-500 text-white' : 'bg-white text-slate-400'}`}>
                                         <User size={18} />
@@ -97,9 +125,21 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                     </div>
                                 </div>
                                 {isWinner ? (
-                                    <div className="bg-emerald-500 text-white px-5 py-2 rounded-2xl flex items-center gap-2 shadow-lg">
-                                        <span className="text-[11px] font-black italic">نـاجـح نـهـائـيـاً</span>
-                                        <CheckCircle2 size={18} className="animate-pulse" />
+                                    <div className="flex items-center gap-2 flex-wrap justify-end">
+                                        <div className="bg-emerald-500 text-white px-5 py-2 rounded-2xl flex items-center gap-2 shadow-lg">
+                                            <span className="text-[11px] font-black italic">نـاجـح نـهـائـيـاً</span>
+                                            <CheckCircle2 size={18} className="animate-pulse" />
+                                        </div>
+                                        <button
+                                            type="button"
+                                            disabled={loading === student.id}
+                                            onClick={() => handleDeleteWinnerResult(student.id, name)}
+                                            className="bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white px-4 py-2 rounded-2xl flex items-center gap-1.5 shadow-lg transition-all active:scale-95 text-[11px] font-black italic"
+                                            title="حذف المترشح بعد النجاح النهائي"
+                                        >
+                                            <Trash2 size={15} />
+                                            <span>حذف</span>
+                                        </button>
                                     </div>
                                 ) : isTotalFailure ? (
                                     <div className="bg-red-500 text-white px-5 py-2 rounded-2xl flex items-center gap-2 shadow-lg">
@@ -179,41 +219,6 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                                     </div>
                                                 </div>
                                             </div>
-
-                                            {/* 🛡️ القفل 2: فتح الخلاص */}
-                                            <AnimatePresence mode="wait">
-                                                {(!isPracticalPassed || isEliminatedPractical) ? (
-                                                    <motion.div key="lock2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className={`p-6 border-2 border-dashed rounded-[30px] flex flex-col items-center justify-center gap-3 ${isEliminatedPractical ? 'bg-red-50 border-red-100' : 'bg-emerald-50/30 border-emerald-100'}`}>
-                                                        <BadgeDollarSign size={20} className={isEliminatedPractical ? 'text-red-300' : 'text-emerald-200'} />
-                                                        <p className={`text-[10px] font-black uppercase tracking-widest text-center ${isEliminatedPractical ? 'text-red-400' : 'text-emerald-300'}`}>
-                                                            {isEliminatedPractical ? " المرشح مقصي نهائياً" : "بانتظار النجاح في التطبيقي"}
-                                                        </p>
-                                                    </motion.div>
-                                                ) : (
-                                                    <motion.div key="section3" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="pt-8 border-t-2 border-slate-50 grid grid-cols-2 gap-8">
-                                                        <div className="space-y-4">
-                                                            <div className="flex items-center gap-2 bg-emerald-100/50 w-fit px-4 py-1.5 rounded-full border border-emerald-200/50">
-                                                                <BadgeDollarSign size={14} className="text-emerald-600" />
-                                                                <span className="text-[11px] text-emerald-700 font-black uppercase tracking-wider">واجب الامتحان</span>
-                                                            </div>
-                                                            <div className="flex gap-3">
-                                                                <button onClick={() => handleLocalUpdate(student.id, 'practical_paid', true)} className={`flex-1 h-12 rounded-[20px] flex items-center justify-center transition-all ${record.practical_paid === true ? 'bg-emerald-500 text-white shadow-lg scale-105' : 'bg-slate-50 text-slate-300'}`}><Check size={20} strokeWidth={4} /></button>
-                                                                <button onClick={() => handleLocalUpdate(student.id, 'practical_paid', false)} className={`flex-1 h-12 rounded-[20px] flex items-center justify-center transition-all ${record.practical_paid === false ? 'bg-red-500 text-white shadow-lg scale-105' : 'bg-slate-50 text-slate-300'}`}><X size={20} strokeWidth={4} /></button>
-                                                            </div>
-                                                        </div>
-                                                        <div className="space-y-4">
-                                                            <div className="flex items-center gap-2 bg-slate-100/80 w-fit px-4 py-1.5 rounded-full border border-slate-200/50">
-                                                                <Flag size={14} className="text-slate-600" />
-                                                                <span className="text-[11px] text-slate-700 font-black uppercase tracking-wider">الدورة الشرفية</span>
-                                                            </div>
-                                                            <div className="flex gap-3">
-                                                                <button onClick={() => handleLocalUpdate(student.id, 'is_dora', true)} className={`flex-1 h-12 rounded-[20px] flex items-center justify-center transition-all ${record.is_dora === true ? 'bg-slate-900 text-white shadow-lg scale-105' : 'bg-slate-50 text-slate-300'}`}><Check size={20} strokeWidth={4} /></button>
-                                                                <button onClick={() => handleLocalUpdate(student.id, 'is_dora', false)} className={`flex-1 h-12 rounded-[20px] flex items-center justify-center transition-all ${record.is_dora === false ? 'bg-red-500 text-white shadow-lg scale-105' : 'bg-slate-50 text-slate-300'}`}><X size={20} strokeWidth={4} /></button>
-                                                            </div>
-                                                        </div>
-                                                    </motion.div>
-                                                )}
-                                            </AnimatePresence>
                                         </motion.div>
                                     )}
                                 </AnimatePresence>

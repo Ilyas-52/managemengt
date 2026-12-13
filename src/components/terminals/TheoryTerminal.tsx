@@ -2,9 +2,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import TheorieHeader from '@/components/theorie/TheorieHeader';
-import { Printer, Search, Save,Clock, User, CheckCircle2, Check, X, GraduationCap, Car, LockIcon, AlertCircle, ClipboardList } from 'lucide-react';
+import { Printer, Search, Save, User, CheckCircle2, X, GraduationCap, Car, LockIcon, FileCheck2, AlertCircle, ClipboardList, BookOpen } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import dynamic from 'next/dynamic'; const PdfButton = dynamic(() => import('@/components/theorie/trancheButton'), {
+import dynamic from 'next/dynamic';
+
+const PdfButton = dynamic(() => import('@/components/theorie/trancheButton'), {
   ssr: false,
   loading: () => <div className="animate-pulse bg-slate-200 h-10 w-32 rounded-xl"></div>
 });
@@ -16,10 +18,14 @@ const MedicalTimbreButton = dynamic(() => import('@/components/theorie/MedicalTi
   ssr: false,
   loading: () => <div className="animate-pulse bg-slate-200 h-10 w-32 rounded-xl"></div>
 });
-import TheorieExtraHours from '@/components/theorie/TheorieExtraHours';
+
 import { ExamResult } from '@/types/dashboard';
 import { generateDetailedExamsPrint } from '@/components/manager/PrintDetailedResults';
-
+import TheorieForm, { FormData as TheoryFormData } from '@/components/theorie/TheorieForm';
+import CandidateCardPrint from '@/components/theorie/CandidateCardPrint';
+import RegisterBookPrint from '@/components/theorie/RegisterBookPrint';
+import EndTrainingCertPrint from '@/components/theorie/EndTrainingCertPrint';
+import TrainingRegisterPrint from '@/components/theorie/TrainingRegisterPrint';
 
 interface Student {
   id: string;
@@ -66,15 +72,15 @@ interface Student {
   t6_timbre_amount?: number | null;
   t6_medical_paid?: string | boolean | null;
   t6?: number;
+  candidate_card?: Record<string, any> | null;
+  phone?: string | null;
+  address?: string | null;
 }
-
-import TheorieForm, { FormData as TheoryFormData } from '@/components/theorie/TheorieForm';
 
 interface TheoryTerminalProps {
   instructorName: string;
   agenceId: string;
   agenceName: string;
-  
 }
 
 export interface HeavyExamData {
@@ -120,6 +126,7 @@ export function serializeHeavyExamData(existingNotes: string | null | undefined,
   const jsonStr = JSON.stringify(data);
   return `[EXAM_DATA:${jsonStr}] ${cleanNotes}`.trim();
 }
+
 export interface TrainingContractData {
   contractSigned: boolean;
   trainingCompleted: boolean;
@@ -153,6 +160,43 @@ export function serializeTrainingContractData(existingNotes: string | null | und
   return `[CONTRACT_DATA:${jsonStr}] ${cleanNotes}`.trim();
 }
 
+const isTruckLicenseType = (licenseType?: string | null) => {
+  const t = String(licenseType || '').trim().toUpperCase();
+  return ['C', 'D', 'E'].includes(t);
+};
+
+function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: string) {
+  if (isTruckLicenseType(data.licenseType)) {
+    return null;
+  }
+
+  return {
+    birthDate: data.birthDate || '',
+    birthPlace: (data.birthPlace || '').trim(),
+    cin: (data.cin || '').trim().toUpperCase(),
+    cinExpiry: data.cinExpiry || '',
+    phone: (data.phone || '').trim(),
+    address: (data.address || '').trim(),
+    dossierNumber: (data.dossierNumber || '').trim(),
+    webReference: (data.webReference || '').trim(),
+    declarationNumber: (data.declarationNumber || '').trim(),
+    institutionName: (data.institutionName || fallbackAgencyName || '').trim(),
+    institutionPermitNumber: (data.institutionPermitNumber || '').trim(),
+    theoryHours: Number(data.theoryHours ?? 20),
+    practicalHours: Number(data.practicalHours ?? 20),
+    exam1Date: data.exam1Date || '',
+    exam2Date: data.exam2Date || '',
+    extensionPermitNumber: (data.extensionPermitNumber || '').trim(),
+    extensionPermitDate: data.extensionPermitDate || '',
+    extensionPermitCategory: (data.extensionPermitCategory || '').trim().toUpperCase(),
+    nationalRegisterNumber: (data.nationalRegisterNumber || '').trim(),
+    trainingEndDate: data.trainingEndDate || '',
+    contractRef: (data.contractRef || '').trim(),
+    sessionPassed: (data.sessionPassed || '').trim(),
+    sessionPassedDate: data.sessionPassedDate || '',
+  };
+}
+
 function StudentExamCard({
   student,
   onSave,
@@ -162,6 +206,7 @@ function StudentExamCard({
   onSave: (id: string, data: HeavyExamData) => Promise<void>;
   getAgencyName: (id: string | null | undefined) => string;
 }) {
+  void getAgencyName;
   const examData = useMemo(() => parseHeavyExamData(student), [student]);
 
   const [theoryDate, setTheoryDate] = useState(examData.theory_date);
@@ -271,12 +316,10 @@ function StudentExamCard({
   };
 
   const name = `${student.first_name} ${student.last_name}`;
-  const agenceName = getAgencyName(student.agence_id);
 
   return (
     <div className={`bg-white border-2 rounded-[35px] overflow-hidden transition-all duration-500 text-right ${isWinner ? 'border-emerald-500 shadow-xl' : isTotalFailure ? 'border-red-500 opacity-90' : 'border-slate-100 shadow-sm'
       }`} dir="rtl">
-      {/* HEADER */}
       <div className={`px-6 py-5 flex justify-between items-center ${isWinner ? 'bg-emerald-50' : isTotalFailure ? 'bg-red-50' : 'bg-slate-50'}`}>
         <div className="flex items-center gap-4">
           <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shadow-sm ${isWinner ? 'bg-emerald-500 text-white' : isTotalFailure ? 'bg-red-500 text-white' : 'bg-white text-slate-400'
@@ -311,7 +354,6 @@ function StudentExamCard({
       </div>
 
       <div className="p-6 space-y-10">
-        {/* SECTION 01: THEORY */}
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-50 pb-2">
             <div className="flex items-center gap-2 bg-slate-100/80 w-fit px-4 py-1.5 rounded-full border border-slate-200/50">
@@ -330,11 +372,11 @@ function StudentExamCard({
             </div>
           </div>
           <div className="grid grid-cols-2 gap-6">
-            {/* Attempt 1 */}
             <div className="space-y-3">
               <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 01</span>
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => handleLocalUpdate('theory_result', 'admis')}
                   disabled={isLocked('theory_result')}
                   className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${theoryResult === 'admis' ? 'bg-[#1dbf73] border-[#1dbf73] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -343,6 +385,7 @@ function StudentExamCard({
                   ناجح
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleLocalUpdate('theory_result', 'echoue')}
                   disabled={isLocked('theory_result')}
                   className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${theoryResult === 'echoue' ? 'bg-[#ef4444] border-[#ef4444] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -353,11 +396,11 @@ function StudentExamCard({
               </div>
             </div>
 
-            {/* Attempt 2 */}
             <div className={`space-y-3 ${theoryResult !== 'echoue' ? 'opacity-30' : ''}`}>
               <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 02</span>
               <div className="flex gap-2">
                 <button
+                  type="button"
                   onClick={() => handleLocalUpdate('theory_result_2', 'admis')}
                   disabled={isLocked('theory_result_2') || theoryResult !== 'echoue'}
                   className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${theoryResult2 === 'admis' ? 'bg-[#1dbf73] border-[#1dbf73] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -366,6 +409,7 @@ function StudentExamCard({
                   ناجح
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleLocalUpdate('theory_result_2', 'echoue')}
                   disabled={isLocked('theory_result_2') || theoryResult !== 'echoue'}
                   className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${theoryResult2 === 'echoue' ? 'bg-[#ef4444] border-[#ef4444] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -378,7 +422,6 @@ function StudentExamCard({
           </div>
         </div>
 
-        {/* SECTION 02: PRACTICAL */}
         <AnimatePresence mode="wait">
           {!isTheoryPassed || isEliminatedTheory ? (
             <motion.div
@@ -418,11 +461,11 @@ function StudentExamCard({
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-6">
-                  {/* Attempt 1 */}
                   <div className="space-y-3">
                     <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 01</span>
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         onClick={() => handleLocalUpdate('practical_result', 'admis')}
                         disabled={isLocked('practical_result')}
                         className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${practicalResult === 'admis' ? 'bg-[#1dbf73] border-[#1dbf73] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -431,6 +474,7 @@ function StudentExamCard({
                         ناجح
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleLocalUpdate('practical_result', 'echoue')}
                         disabled={isLocked('practical_result')}
                         className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${practicalResult === 'echoue' ? 'bg-[#ef4444] border-[#ef4444] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -441,11 +485,11 @@ function StudentExamCard({
                     </div>
                   </div>
 
-                  {/* Attempt 2 */}
                   <div className={`space-y-3 ${(practicalResult !== 'echoue' || usedLifeInTheory) ? 'opacity-30' : ''}`}>
                     <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 02</span>
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         onClick={() => handleLocalUpdate('practical_result_2', 'admis')}
                         disabled={isLocked('practical_result_2') || practicalResult !== 'echoue' || usedLifeInTheory}
                         className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${practicalResult2 === 'admis' ? 'bg-[#1dbf73] border-[#1dbf73] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -454,6 +498,7 @@ function StudentExamCard({
                         ناجح
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleLocalUpdate('practical_result_2', 'echoue')}
                         disabled={isLocked('practical_result_2') || practicalResult !== 'echoue' || usedLifeInTheory}
                         className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${practicalResult2 === 'echoue' ? 'bg-[#ef4444] border-[#ef4444] text-white' : 'bg-white border-slate-100 text-slate-300'
@@ -474,6 +519,7 @@ function StudentExamCard({
 
         {hasChanges && (
           <button
+            type="button"
             onClick={handleSave}
             disabled={saving}
             className={`w-full h-16 rounded-[25px] font-black text-sm flex items-center justify-center gap-3 shadow-2xl transition-all ${saving ? 'bg-slate-400 cursor-not-allowed' : 'bg-[#0F5A3E] text-white hover:bg-emerald-800'
@@ -492,21 +538,161 @@ function StudentExamCard({
   );
 }
 
+function buildStudentUpdateDetails(
+  existingStudent: Student | undefined,
+  formData: TheoryFormData,
+  isHeavy: boolean,
+  cleanNotes: string
+): string[] {
+  if (!existingStudent) return [];
+
+  const changes: string[] = [];
+  const oldIsHeavy = Boolean(existingStudent.license_type && existingStudent.license_type !== 'B');
+
+  const oldFirst = (existingStudent.first_name || '').trim();
+  const newFirst = (formData.firstName || '').trim();
+  const oldLast = (existingStudent.last_name || '').trim();
+  const newLast = (formData.lastName || '').trim();
+  if (oldFirst !== newFirst || oldLast !== newLast) {
+    changes.push(`تعديل الاسم إلى ${newFirst} ${newLast}`.trim());
+  }
+
+  const oldLicense = existingStudent.license_type || 'B';
+  const newLicense = formData.licenseType || 'B';
+  if (oldLicense !== newLicense) {
+    changes.push(`تغيير الصنف من ${oldLicense} إلى ${newLicense}`);
+  }
+
+  const oldTotal = Number(existingStudent.total_price) || 0;
+  const newTotal = Number(formData.totalPrice) || 0;
+  if (oldTotal !== newTotal) {
+    changes.push(`تعديل المبلغ الإجمالي من ${oldTotal} إلى ${newTotal} DH`);
+  }
+
+  for (let n = 1; n <= 6; n++) {
+    const oldVal = Number(
+      oldIsHeavy
+        ? ((existingStudent as any)[`t${n}`] ?? 0)
+        : ((existingStudent as any)[`tranche_${n}`] ?? (existingStudent as any)[`t${n}`] ?? 0)
+    ) || 0;
+    const newVal = Number((formData as any)[`t${n}`]) || 0;
+
+    if (oldVal !== newVal) {
+      if (newVal > oldVal) {
+        const diff = newVal - oldVal;
+        changes.push(
+          oldVal === 0
+            ? `إضافة الدفعة ${n} بقيمة ${newVal} DH`
+            : `زيادة الدفعة ${n} بـ +${diff} DH (أصبحت ${newVal} DH)`
+        );
+      } else {
+        changes.push(`تعديل الدفعة ${n} من ${oldVal} إلى ${newVal} DH`);
+      }
+    }
+
+    if (!isHeavy) {
+      const oldTimbre = Number((existingStudent as any)[`t${n}_timbre_amount`] ?? 0) || 0;
+      const newTimbre = Number((formData as any)[`t${n}_timbre`] ?? 0) || 0;
+      if (oldTimbre !== newTimbre) {
+        changes.push(`تحديث التمبر في الدفعة ${n} إلى ${newTimbre} DH`);
+      }
+
+      const rawOldMed = (existingStudent as any)[`t${n}_medical_paid`];
+      const oldMed = typeof rawOldMed === 'string' ? rawOldMed : (rawOldMed ? 'نعم' : '');
+      const newMed = String((formData as any)[`t${n}_medical`] || '');
+      if (oldMed !== newMed) {
+        changes.push(newMed ? `تحديد الفحص الطبي في الدفعة ${n} (${newMed})` : `إزالة الفحص الطبي من الدفعة ${n}`);
+      }
+    }
+  }
+
+  if (isHeavy) {
+    const oldPaidTb = Number(existingStudent.paid_timbre_in || 0);
+    const newPaidTb = Number(formData.paidTimbreIn || 0);
+    if (oldPaidTb !== newPaidTb) {
+      changes.push(`تحديث خانة التمبر (الدفعة ${newPaidTb || '—'})`);
+    }
+
+    const oldPaidMed = Number(existingStudent.paid_medical_in || 0);
+    const newPaidMed = Number(formData.paidMedicalIn || 0);
+    if (oldPaidMed !== newPaidMed) {
+      changes.push(`تحديث خانة الفحص الطبي (الدفعة ${newPaidMed || '—'})`);
+    }
+
+    const oldLoc = existingStudent.training_location || '';
+    const newLoc = formData.licenseType === 'A' ? 'YOUNESS' : (formData.trainingLocation || '');
+    if (oldLoc !== newLoc) {
+      changes.push(`تغيير مكان التدريب إلى ${newLoc}`);
+    }
+  }
+
+  const oldExamDate = (existingStudent.exam_date || '').split('T')[0];
+  const newExamDate = (formData.examDate || '').split('T')[0];
+  if (oldExamDate !== newExamDate) {
+    changes.push(newExamDate ? `تحديد/تغيير تاريخ الامتحان إلى ${newExamDate}` : 'حذف تاريخ الامتحان');
+  }
+
+  const oldRegDate = (existingStudent.registration_date || '').split('T')[0];
+  const newRegDate = (formData.registrationDate || '').split('T')[0];
+  if (oldRegDate !== newRegDate) {
+    changes.push(`تعديل تاريخ التسجيل إلى ${newRegDate}`);
+  }
+
+  const oldStatus = (existingStudent as any).status || 'active';
+  const newStatus = formData.status || 'active';
+  if (oldStatus !== newStatus) {
+    changes.push(newStatus === 'archived' ? 'نقل الملف إلى الأرشيف' : 'إعادة تفعيل الملف');
+  }
+
+  const oldContract = parseTrainingContractData(existingStudent);
+  const newContractSigned = Boolean(formData.contractSigned);
+  const newTrainingCompleted = Boolean(formData.trainingCompleted);
+
+  if (oldContract.contractSigned !== newContractSigned) {
+    changes.push(newContractSigned ? 'تأكيد عقد التكوين' : 'إلغاء تأكيد عقد التكوين');
+  }
+  if (oldContract.trainingCompleted !== newTrainingCompleted) {
+    changes.push(newTrainingCompleted ? 'تأكيد نهاية التكوين' : 'إلغاء تأكيد نهاية التكوين');
+  }
+
+  const oldNotes = `${existingStudent.notes || ''} ${existingStudent.pratique_note || ''}`
+    .replace(/\[CONTRACT_DATA:.*?\]/g, '')
+    .replace(/\[EXAM_DATA:.*?\]/g, '')
+    .trim();
+  if (oldNotes !== cleanNotes.trim()) {
+    changes.push('تحديث الملاحظات');
+  }
+
+  if (!isHeavy) {
+    const oldCardStr = JSON.stringify(existingStudent.candidate_card || {});
+    const newCardStr = JSON.stringify(buildCandidateCardPayload(formData, existingStudent.agence_id || ''));
+    if (oldCardStr !== newCardStr) {
+      changes.push('تحديث بيانات بطاقة المترشح');
+    }
+  }
+
+  return changes;
+}
+
 export default function TheoryTerminal({ instructorName, agenceId, agenceName }: TheoryTerminalProps) {
   const [loading, setLoading] = useState(false);
   const [students, setStudents] = useState<Student[]>([]);
   const [examResults, setExamResults] = useState<ExamResult[]>([]);
   const [agencies, setAgencies] = useState<{ id: string; name: string }[]>([]);
- const [activePanel, setActivePanel] = useState<'registration' | 'exams' | 'extra_hours'>('registration');
+  const [activePanel, setActivePanel] = useState<'registration' | 'exams'>('registration');
   const [examSearchTerm, setExamSearchTerm] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const isSubmitting = useRef(false);
   const [isEditing, setIsEditing] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isCandidateCardOpen, setIsCandidateCardOpen] = useState(false);
+  const [isRegisterBookOpen, setIsRegisterBookOpen] = useState(false);
+  const [registerBookCandidates, setRegisterBookCandidates] = useState<TheoryFormData[]>([]);
   const [selectedPrintType, setSelectedPrintType] = useState('B');
+  const [isTrainingRegisterOpen, setIsTrainingRegisterOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(new Date());
-
-  // Fleet Modal States
+  const [registerBookCount, setRegisterBookCount] = useState(0);
+const [isCertModalOpen, setIsCertModalOpen] = useState(false);
   const [isFleetModalOpen, setIsFleetModalOpen] = useState(false);
   const [fleetFormData, setFleetFormData] = useState({
     action_type: 'handover',
@@ -519,14 +705,14 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   });
   const [fleetImages, setFleetImages] = useState<File[]>([]);
 
-  const [formData, setFormData] = useState<TheoryFormData>({
+  const getEmptyFormData = (): TheoryFormData => ({
     firstName: '',
     lastName: '',
     totalPrice: '',
-  t1: '', t2: '', t3: '', t4: '', t5: '', t6: '',
-  t1_date: null, t2_date: null, t3_date: null, t4_date: null, t5_date: null, t6_date: null,
-  t1_timbre: 0, t2_timbre: 0, t3_timbre: 0, t4_timbre: 0, t5_timbre: 0, t6_timbre: 0,
-  t1_medical: '', t2_medical: '', t3_medical: '', t4_medical: '', t5_medical: '', t6_medical: '',
+    t1: '', t2: '', t3: '', t4: '', t5: '', t6: '',
+    t1_date: null, t2_date: null, t3_date: null, t4_date: null, t5_date: null, t6_date: null,
+    t1_timbre: 0, t2_timbre: 0, t3_timbre: 0, t4_timbre: 0, t5_timbre: 0, t6_timbre: 0,
+    t1_medical: '', t2_medical: '', t3_medical: '', t4_medical: '', t5_medical: '', t6_medical: '',
     pratiqueNote: '',
     registrationDate: new Date().toISOString().split('T')[0],
     examDate: '',
@@ -538,7 +724,31 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     status: 'active',
     contractSigned: false,
     trainingCompleted: false,
+    birthDate: '',
+    birthPlace: '',
+    cin: '',
+    cinExpiry: '',
+    phone: '',
+    address: '',
+    dossierNumber: '',
+    declarationNumber: '',
+    institutionName: agenceName || 'المؤسسة',
+    institutionPermitNumber: '',
+    theoryHours: 20,
+    practicalHours: 20,
+    exam1Date: '',
+    exam2Date: '',
+    extensionPermitNumber: '',
+    extensionPermitDate: '',
+    extensionPermitCategory: '',
+    nationalRegisterNumber: '',
+    trainingEndDate: '',
+    contractRef: '',
+    sessionPassed: '',
+    sessionPassedDate: '',
   });
+
+  const [formData, setFormData] = useState<TheoryFormData>(getEmptyFormData);
 
   const fetchAgencies = async () => {
     const { data } = await supabase.from('agencies').select('id, name');
@@ -588,29 +798,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
   const resetForm = () => {
     setSelectedStudentId(null);
-    setFormData({
-      firstName: '',
-      lastName: '',
-      totalPrice: '',
-   t1: '', t2: '', t3: '', t4: '', t5: '', t6: '',
-  t1_date: null, t2_date: null, t3_date: null, t4_date: null, t5_date: null, t6_date: null,
-  t1_timbre: 0, t2_timbre: 0, t3_timbre: 0, t4_timbre: 0, t5_timbre: 0, t6_timbre: 0,
-  t1_medical: '', t2_medical: '', t3_medical: '', t4_medical: '', t5_medical: '', t6_medical: '',
-      pratiqueNote: '',
-      registrationDate: new Date().toISOString().split('T')[0],
-      examDate: '',
-      licenseType: 'B',
-      trainingLocation: 'lboubsi',
-      paidTimbreIn: 0,
-      paidMedicalIn: 0,
-      notes: '',
-      status: 'active',
-      contractSigned: false,
-      trainingCompleted: false,
-    });
+    setFormData(getEmptyFormData());
   };
 
-  // 🚀 إعادة تعيين حالة التعديل عند تغيير المترشح المحدد لتجنب تعليق الفورم
   useEffect(() => {
     setIsEditing(false);
   }, [selectedStudentId]);
@@ -621,7 +811,10 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     if (selectedStudentId && s) {
       const contractData = parseTrainingContractData(s);
       const isHeavy = s.license_type && s.license_type !== 'B';
+      const card = (!isHeavy && s.candidate_card && typeof s.candidate_card === 'object') ? s.candidate_card : {};
+
       setFormData({
+        id: s.id,
         firstName: s.first_name || '',
         lastName: s.last_name || '',
         totalPrice: s.total_price || '',
@@ -659,12 +852,57 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         notes: (s.notes || '').replace(/\[CONTRACT_DATA:.*?\]/g, '').trim(),
         status: (s as any).status || 'active',
         contractSigned: contractData.contractSigned,
-trainingCompleted: contractData.trainingCompleted,
+        trainingCompleted: contractData.trainingCompleted,
+
+        birthDate: card.birthDate || '',
+        birthPlace: card.birthPlace || '',
+        cin: card.cin || '',
+        cinExpiry: card.cinExpiry || '',
+        phone: card.phone || s.phone || '',
+        address: card.address || s.address || '',
+        dossierNumber: card.dossierNumber || '',
+        declarationNumber: card.declarationNumber || '',
+        webReference: card.webReference || card.web_reference || (s as any).web_reference || '',
+        institutionName: card.institutionName || agenceName || 'المؤسسة',
+        institutionPermitNumber: card.institutionPermitNumber || '',
+        theoryHours: card.theoryHours ?? 20,
+        practicalHours: card.practicalHours ?? 20,
+        exam1Date: card.exam1Date || s.exam_date || '',
+        exam2Date: card.exam2Date || '',
+        extensionPermitNumber: card.extensionPermitNumber || '',
+        extensionPermitDate: card.extensionPermitDate || '',
+        extensionPermitCategory: card.extensionPermitCategory || '',
+        nationalRegisterNumber: card.nationalRegisterNumber || '',
+        trainingEndDate: card.trainingEndDate || '',
+        contractRef: card.contractRef || '',
+        sessionPassed: card.sessionPassed || '',
+        sessionPassedDate: card.sessionPassedDate || '',
       });
     } else if (!selectedStudentId) {
       resetForm();
     }
-  }, [selectedStudentId, students, isEditing]);
+  }, [selectedStudentId, students, isEditing, agenceName]);
+
+  const handleAddCurrentToRegisterBook = () => {
+    const hasName = Boolean((formData.firstName || '').trim() || (formData.lastName || '').trim());
+    if (!hasName) {
+      alert("⚠️ يرجى اختيار أو إدخال معلومات المترشح أولاً");
+      return;
+    }
+    setRegisterBookCandidates((prev) => {
+      if (prev.length >= 5) return prev;
+      return [...prev, { ...formData }];
+    });
+  };
+
+  const handleOpenRegisterBook = () => {
+    setRegisterBookCandidates((prev) => {
+      if (prev.length > 0) return prev;
+      const hasName = Boolean((formData.firstName || '').trim() || (formData.lastName || '').trim());
+      return hasName ? [{ ...formData }] : [];
+    });
+    setIsRegisterBookOpen(true);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -679,12 +917,10 @@ trainingCompleted: contractData.trainingCompleted,
     const isHeavy = Boolean(formData.licenseType && formData.licenseType !== 'B');
     const existingStudent = students.find(st => String(st.id) === String(selectedStudentId));
 
-    // الجدول الأصلي الموجود فيه التلميذ حالياً
     const sourceTable = selectedStudentId
       ? ((existingStudent?.license_type && existingStudent.license_type !== 'B') ? 'truck_students' : 'students')
       : null;
 
-    // الجدول الجديد حسب الصنف المختار في الفورم
     const destinationTable = isHeavy ? 'truck_students' : 'students';
     const rawNotes = isHeavy
       ? (formData.notes || formData.pratiqueNote || '')
@@ -694,6 +930,8 @@ trainingCompleted: contractData.trainingCompleted,
       contractSigned: Boolean(formData.contractSigned),
       trainingCompleted: Boolean(formData.trainingCompleted),
     });
+
+    const candidateCardPayload = isHeavy ? null : buildCandidateCardPayload(formData, agenceName);
 
     const payload = destinationTable === 'truck_students' ? {
       first_name: formData.firstName,
@@ -719,7 +957,7 @@ trainingCompleted: contractData.trainingCompleted,
       t4_date: formData.t4_date || null,
       t5_date: formData.t5_date || null,
       t6_date: formData.t6_date || null,
-      status: formData.status || 'active'
+      status: formData.status || 'active',
     } : {
       first_name: formData.firstName,
       last_name: formData.lastName,
@@ -753,31 +991,35 @@ trainingCompleted: contractData.trainingCompleted,
       pratique_note: mergedNotes,
       registration_date: formData.registrationDate,
       exam_date: formData.examDate || null,
-      status: formData.status || 'active'
+      status: formData.status || 'active',
+      candidate_card: candidateCardPayload,
     };
 
     try {
       if (selectedStudentId && sourceTable && sourceTable !== destinationTable) {
-        // 🔄 تغيير الصنف تطلب الانتقال بين جدولين (مثلاً من B إلى A/C أو العكس)
         const { error: insertError } = await supabase.from(destinationTable).insert([payload]);
         if (insertError) throw insertError;
 
         const { error: deleteError } = await supabase.from(sourceTable).delete().eq('id', selectedStudentId);
         if (deleteError) throw deleteError;
       } else if (selectedStudentId) {
-        // ✏️ تعديل عادي داخل نفس الجدول
         const { error: updateError } = await supabase.from(destinationTable).update(payload).eq('id', selectedStudentId);
         if (updateError) throw updateError;
       } else {
-        // ➕ إضافة مترشح جديد
         const { error: insertError } = await supabase.from(destinationTable).insert([payload]);
         if (insertError) throw insertError;
       }
 
+      const updateDetails = selectedStudentId
+        ? buildStudentUpdateDetails(existingStudent, formData, isHeavy, rawNotes)
+        : [];
+
       const notifMsg = selectedStudentId
-        ? `📝 ${instructorName} عدل ملف المترشح: ${formData.firstName} ${formData.lastName} (صنف ${formData.licenseType || 'B'})`
+        ? (updateDetails.length > 0
+          ? `📝 ${instructorName} عدل ملف المترشح: ${formData.firstName} ${formData.lastName} (صنف ${formData.licenseType || 'B'}) — ${updateDetails.join(' | ')}`
+          : `📝 ${instructorName} حفظ ملف المترشح: ${formData.firstName} ${formData.lastName} (صنف ${formData.licenseType || 'B'}) بدون تغييرات جديدة`)
         : (isHeavy
-          ? `${instructorName} سجل تلميذ صنف Permis ${formData.licenseType}`
+          ? `${instructorName} سجل تلميذ صنف Permis ${formData.licenseType}: ${formData.firstName} ${formData.lastName}`
           : `🆕 ${instructorName} سجل مترشح جديد: ${formData.firstName} ${formData.lastName}`);
 
       await supabase.from('notifications').insert([{
@@ -827,7 +1069,6 @@ trainingCompleted: contractData.trainingCompleted,
       const isPracticalPassed = updatedExamData.practical_result === 'admis' || updatedExamData.practical_result_2 === 'admis';
       const isWinner = isTheoryPassed && isPracticalPassed;
 
-      // Sync top-level exam_date: theory_date for theory stage, practical_date if theory passed
       const examDate = isTheoryPassed
         ? (updatedExamData.practical_date || updatedExamData.theory_date || null)
         : (updatedExamData.theory_date || null);
@@ -838,9 +1079,9 @@ trainingCompleted: contractData.trainingCompleted,
       } else if (isTotalFailure) {
         examStatus = 'راسب نهائياً';
       } else if (isTheoryPassed) {
-        examStatus = 'مؤجل'; // passed theory, waiting for practical
+        examStatus = 'مؤجل';
       } else if (updatedExamData.theory_result === 'echoue') {
-        examStatus = 'راسب'; // failed first attempt theory
+        examStatus = 'راسب';
       }
 
       const serializedNotes = serializeHeavyExamData(student.notes, updatedExamData);
@@ -856,7 +1097,6 @@ trainingCompleted: contractData.trainingCompleted,
 
       if (error) throw error;
 
-      // Exact Dynamic Arabic Notification Routing
       const student_name = `${student.first_name} ${student.last_name}`;
       const licenseType = student.license_type || 'C';
       let notificationMsg = '';
@@ -893,7 +1133,6 @@ trainingCompleted: contractData.trainingCompleted,
           notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) رسب في النظري 1`;
         }
       } else {
-        // General broadcast or date updates
         if (isWinner) {
           notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) ناجح نهائياً 🎉`;
         } else if (isTotalFailure) {
@@ -922,7 +1161,6 @@ trainingCompleted: contractData.trainingCompleted,
     }
   };
 
-  // 🚀 المسمار: ترتيب الطلبة حسب التاريخ للطباعة (مفلتر بـ الشهر اللي فـ الـ Header)
   const sortedStudentsForPrint = useMemo(() => {
     const selMonth = selectedDate.getMonth();
     const selYear = selectedDate.getFullYear();
@@ -936,7 +1174,6 @@ trainingCompleted: contractData.trainingCompleted,
       .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime());
   }, [students, selectedDate]);
 
-  // 📸 دالة رفع الصور المحدثة لتتوافق مع المصفوفة المتراكمة (File[])
   const uploadFleetImages = async (files: File[]): Promise<string[]> => {
     if (!files || files.length === 0) return [];
     const urls: string[] = [];
@@ -968,13 +1205,9 @@ trainingCompleted: contractData.trainingCompleted,
     setLoading(true);
     try {
       if (fleetFormData.action_type === 'handover') {
-        // 📸 1. رفع صور التسليم أولاً وجلب الروابط من دالة النظري
         const uploadedHandoverUrls = await uploadFleetImages(fleetImages);
-
-        // 🧱 2. تحويل الروابط لـ صيغة JSON النصية المفرزة
         const handoverMapped = uploadedHandoverUrls.map(url => JSON.stringify({ type: 'handover', url: url }));
 
-        // 📥 3. إدخال سطر جديد مفتوح مع صور التسليم ف الـ images_urls
         const { error } = await supabase.from('fleet_operations').insert([{
           vehicle_name: fleetFormData.vehicle_name,
           action_type: 'handover',
@@ -989,7 +1222,6 @@ trainingCompleted: contractData.trainingCompleted,
         if (error) throw error;
 
       } else {
-        // 🔍 1. جلب السطر المفتوح باش نقرأو الصور د التسليم لي تسجلو ف اللول
         const { data: openRow, error: fetchErr } = await supabase.from('fleet_operations')
           .select('*')
           .eq('vehicle_name', fleetFormData.vehicle_name)
@@ -1002,20 +1234,13 @@ trainingCompleted: contractData.trainingCompleted,
           throw new Error("لا توجد عملية تسليم مفتوحة لهذه السيارة لتسجيل إرجاعها.");
         }
 
-        // 📸 2. رفع صور الإرجاع دابا
         const uploadedReturnUrls = await uploadFleetImages(fleetImages);
-
-        // 🧱 3. تحويل روابط الإرجاع لـ صيغة JSON النصية
         const returnMapped = uploadedReturnUrls.map(url => JSON.stringify({ type: 'return', url: url }));
 
-        // 🔀 4. دمج صور التسليم القدام (إيلا كانوا) مع صور الإرجاع الجداد ف مصفوفة واحدة
         const existingImages = openRow.images_urls || [];
         const finalCombinedImages = [...existingImages, ...returnMapped];
-
-        // 📏 5. حساب المسافة المقطوعة أوتوماتيكياً
         const distance = Number(fleetFormData.km_reading) - Number(openRow.km_reading);
 
-        // 📤 6. تحديث السطر وإغلاقه بـ الأمان التام
         const { error: updateErr } = await supabase.from('fleet_operations')
           .update({
             log_date_return: fleetFormData.log_date,
@@ -1031,21 +1256,17 @@ trainingCompleted: contractData.trainingCompleted,
         if (updateErr) throw updateErr;
       }
 
-      // 🔗 الفرز الصارم والمطابق بـ الفرنسي 100% مع قاعدة البيانات لمنع التداخل
       let agencyVal = 'Boudinar';
       if (fleetFormData.vehicle_name.includes('Clio')) agencyVal = 'Krona';
       else if (fleetFormData.vehicle_name.includes('Opel')) agencyVal = 'Tazaghine';
       else if (fleetFormData.vehicle_name.includes('Dacia')) agencyVal = 'Azghar';
       else if (fleetFormData.vehicle_name.includes('Peugeot')) agencyVal = 'Boudinar';
-      // 🌟 مسمار الهيبة: ربط سيارة Mercedes 190 بـ مؤسسة بودينار نيشان ف الجرس والإشعارات
       else if (fleetFormData.vehicle_name.includes('Mercedes 190')) agencyVal = 'Boudinar';
 
-      // 📥 صياغة الميساج د الإشعار بالعربي والسمية د الطوموبيل واضحة
       const notifMsg = fleetFormData.action_type === 'handover'
         ? `📥 تم تسليم سيارة: ${fleetFormData.vehicle_name}`
         : `📤 تم إرجاع سيارة: ${fleetFormData.vehicle_name}`;
 
-      // 🔔 إرسال الإشعار لجدول سوبابيز بالـ Agency بـ الفرنسي لإشعال الجرس المفرز
       await supabase.from('fleet_operations_notifications').insert([{
         agency: agencyVal,
         vehicle_name: fleetFormData.vehicle_name,
@@ -1056,7 +1277,6 @@ trainingCompleted: contractData.trainingCompleted,
       alert('✅ تم تسجيل العملية بنجاح');
       setIsFleetModalOpen(false);
 
-      // إعادة تعيين الفورم إلى الحالة الافتراضية
       setFleetFormData({
         action_type: 'handover',
         vehicle_name: 'Peugeot',
@@ -1100,11 +1320,12 @@ trainingCompleted: contractData.trainingCompleted,
         selectedDate={selectedDate}
         setSelectedDate={setSelectedDate}
       />
-     <main className="flex-1 p-4 md:p-8">
-        {/* Toggle Menu */}
+
+      <main className="flex-1 p-4 md:p-8">
         <div className="max-w-xl mx-auto mt-24 md:mt-12 mb-8 px-4">
           <div className="bg-white/80 backdrop-blur-xl p-1.5 rounded-full border border-slate-200/50 shadow-sm flex items-center justify-between gap-1">
             <button
+              type="button"
               onClick={() => setActivePanel('registration')}
               className={`flex-1 flex items-center justify-center gap-1.5 h-10 rounded-full text-[11px] transition-all font-black ${
                 activePanel === 'registration'
@@ -1116,6 +1337,7 @@ trainingCompleted: contractData.trainingCompleted,
               تسجيل المترشحين
             </button>
             <button
+              type="button"
               onClick={() => setActivePanel('exams')}
               className={`flex-1 flex items-center justify-center gap-1.5 h-10 rounded-full text-[11px] transition-all font-black ${
                 activePanel === 'exams'
@@ -1126,34 +1348,54 @@ trainingCompleted: contractData.trainingCompleted,
               <CheckCircle2 size={14} />
               إدارة الامتحانات
             </button>
-            <button
-              onClick={() => setActivePanel('extra_hours')}
-              className={`flex-1 flex items-center justify-center gap-1.5 h-10 rounded-full text-[11px] transition-all font-black ${
-                activePanel === 'extra_hours'
-                  ? 'bg-emerald-700 text-white shadow-md'
-                  : 'text-slate-400 hover:bg-slate-50'
-              }`}
-            >
-              <Clock size={14} />
-              الساعات الإضافية
-            </button>
           </div>
         </div>
 
         {activePanel === 'registration' ? (
           <>
             <div className="max-w-6xl mx-auto mb-10 px-4">
-              <div className="text-center mb-8 flex flex-col md:flex-row justify-center items-center gap-4">
+              <div className="text-center mb-8 flex flex-wrap justify-center items-center gap-3">
                 <span className="bg-emerald-100 text-emerald-800 px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest">
                   وكالة: {agenceName} | المسئول: {instructorName}
                 </span>
                 <button
+                  type="button"
                   onClick={() => setIsFleetModalOpen(true)}
-                  className="flex items-center justify-center gap-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 px-4 py-1.5 rounded-full text-xs font-black transition-colors border border-slate-200 shadow-sm"
+                  className="flex items-center justify-center gap-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 px-4 py-1.5 rounded-full text-xs font-black transition-colors border border-slate-200 shadow-sm cursor-pointer"
                 >
                   <ClipboardList size={14} />
                   <span>📋 طلب تسليم أو إرجاع سيارة</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCandidateCardOpen(true)}
+                  className="flex items-center justify-center gap-1.5 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-4 py-1.5 rounded-full text-xs font-black transition-colors border border-emerald-200 shadow-sm cursor-pointer"
+                >
+                  <span>🪪 بطاقة المترشح</span>
+                </button>
+                <button
+  type="button"
+  onClick={() => setIsRegisterBookOpen(true)}
+  className="flex items-center justify-center gap-1.5 text-slate-900 bg-amber-50 hover:bg-amber-100 px-4 py-1.5 rounded-full text-xs font-black transition-colors border border-amber-200 shadow-sm cursor-pointer"
+>
+  <BookOpen size={14} />
+  <span>📖 سجل المؤسسة ({registerBookCount}/5)</span>
+</button>
+<button
+  type="button"
+  onClick={() => setIsCertModalOpen(true)}
+  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+>
+  <FileCheck2 size={15} />
+  <span>شهادة نهاية التكوين</span>
+</button>
+<button
+    type="button"
+    onClick={() => setIsTrainingRegisterOpen(true)}
+    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-black transition-colors cursor-pointer"
+>
+    سجل شهادة التكوين النظري والتطبيقي
+</button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-4">
                 <div className="flex justify-center w-full">
@@ -1179,6 +1421,7 @@ trainingCompleted: contractData.trainingCompleted,
                 </div>
                 <div className="flex justify-center w-full">
                   <button
+                    type="button"
                     onClick={() => {
                       setSelectedPrintType('B');
                       setIsPrintModalOpen(true);
@@ -1202,10 +1445,11 @@ trainingCompleted: contractData.trainingCompleted,
                 loading={loading}
                 students={students}
                 setSelectedStudentId={setSelectedStudentId}
+                agenceName={agenceName}
               />
             </div>
           </>
-        ) : activePanel === 'exams' ? (
+        ) : (
           <div className="max-w-6xl mx-auto px-4">
             <div className="bg-white/80 backdrop-blur-md border border-slate-200 rounded-[35px] p-6 shadow-xl space-y-6">
               <div className="flex flex-col md:flex-row justify-between items-center gap-4">
@@ -1244,20 +1488,36 @@ trainingCompleted: contractData.trainingCompleted,
               </div>
             </div>
           </div>
-        ) : (
-          <div className="max-w-6xl mx-auto px-4">
-            <TheorieExtraHours
-              selectedAgency={agencies.find(a => String(a.id) === String(agenceId)) || { id: agenceId, name: agenceName }}
-              instructorName={instructorName}
-              agenceId={agenceId}
-              agenceName={agenceName}
-              students={students as any}
-            />
-          </div>
         )}
       </main>
 
-      {/* Fleet Operations Modal */}
+      <CandidateCardPrint
+        isOpen={isCandidateCardOpen}
+        onClose={() => setIsCandidateCardOpen(false)}
+        formData={formData}
+        agenceName={agenceName}
+      />
+
+      <RegisterBookPrint
+  isOpen={isRegisterBookOpen}
+  onClose={() => setIsRegisterBookOpen(false)}
+  currentCandidate={formData}
+  onClearCurrentCandidate={resetForm}
+  agenceId={agenceId}
+  onConfirmedCountChange={setRegisterBookCount}
+/>
+<EndTrainingCertPrint
+  isOpen={isCertModalOpen}
+  onClose={() => setIsCertModalOpen(false)}
+  candidate={formData}
+  agenceId={agenceId}
+/>
+<TrainingRegisterPrint
+    isOpen={isTrainingRegisterOpen}
+    onClose={() => setIsTrainingRegisterOpen(false)}
+    activeCandidate={formData}
+    agenceId={agenceName}
+/>
       {isFleetModalOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm" dir="rtl">
           <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl w-full max-w-lg border border-slate-200">
@@ -1267,7 +1527,7 @@ trainingCompleted: contractData.trainingCompleted,
                 type="button"
                 onClick={() => {
                   setIsFleetModalOpen(false);
-                  setFleetImages([]); // تنظيف كاش الصور عند القفل
+                  setFleetImages([]);
                 }}
                 className="p-2 bg-slate-100 rounded-full hover:bg-slate-200 text-slate-500"
               >
@@ -1276,13 +1536,12 @@ trainingCompleted: contractData.trainingCompleted,
             </div>
 
             <form onSubmit={handleFleetSubmit} className="space-y-5">
-              {/* Toggle Action Type */}
               <div className="flex bg-slate-100 p-1 rounded-xl">
                 <button
                   type="button"
                   onClick={() => {
                     setFleetFormData({ ...fleetFormData, action_type: 'handover' });
-                    setFleetImages([]); // تنظيف الصور عند التبديل
+                    setFleetImages([]);
                   }}
                   className={`flex-1 py-2 text-xs font-black rounded-lg transition-all ${fleetFormData.action_type === 'handover' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}
                 >
@@ -1292,7 +1551,7 @@ trainingCompleted: contractData.trainingCompleted,
                   type="button"
                   onClick={() => {
                     setFleetFormData({ ...fleetFormData, action_type: 'return' });
-                    setFleetImages([]); // تنظيف الصور عند التبديل
+                    setFleetImages([]);
                   }}
                   className={`flex-1 py-2 text-xs font-black rounded-lg transition-all ${fleetFormData.action_type === 'return' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}
                 >
@@ -1328,7 +1587,6 @@ trainingCompleted: contractData.trainingCompleted,
                   <input type="number" required value={fleetFormData.km_reading} onChange={(e) => setFleetFormData({ ...fleetFormData, km_reading: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="0" />
                 </div>
 
-                {/* ⛽ مصاريف الوقود: كتطلع غي ف حالة الإرجاع بوحدها */}
                 {fleetFormData.action_type === 'return' && (
                   <div className="sm:col-span-2">
                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">مصاريف الوقود (DH)</label>
@@ -1336,7 +1594,6 @@ trainingCompleted: contractData.trainingCompleted,
                   </div>
                 )}
 
-                {/* 📸 صور السيارة مفرزة للعموم: كتطلع ف التسليم والإرجاع بـ زوج ف دقة واحدة */}
                 <div className="sm:col-span-2">
                   <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">
                     📸 صور السيارة ({fleetFormData.action_type === 'handover' ? 'حالة التسليم' : 'حالة الإرجاع'})
@@ -1354,7 +1611,6 @@ trainingCompleted: contractData.trainingCompleted,
                     className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-black file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 cursor-pointer"
                   />
 
-                  {/* 📊 بادج الحساب الذكي */}
                   {fleetImages.length > 0 && (
                     <p className="text-[10px] font-black text-emerald-600 mt-1 bg-emerald-50 px-2 py-1 rounded-lg inline-block border border-emerald-100">
                       📊 تم اختيار {fleetImages.length} صور بنجاح.
@@ -1371,7 +1627,6 @@ trainingCompleted: contractData.trainingCompleted,
         </div>
       )}
 
-      {/* Print Selection Modal */}
       <AnimatePresence>
         {isPrintModalOpen && (
           <motion.div
@@ -1392,6 +1647,7 @@ trainingCompleted: contractData.trainingCompleted,
                   <Printer size={18} className="text-[#0F5A3E]" /> طباعة النتائج
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setIsPrintModalOpen(false)}
                   className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-rose-100 hover:text-rose-600 transition-colors"
                 >
@@ -1407,6 +1663,7 @@ trainingCompleted: contractData.trainingCompleted,
                 {['B', 'C', 'D', 'E', 'A'].map((type) => {
                   return (
                     <button
+                      type="button"
                       key={type}
                       onClick={() => setSelectedPrintType(type)}
                       className={`h-12 rounded-xl border-2 text-sm font-black transition-all flex items-center justify-center gap-2 ${selectedPrintType === type
@@ -1421,6 +1678,7 @@ trainingCompleted: contractData.trainingCompleted,
               </div>
 
               <button
+                type="button"
                 onClick={() => {
                   const filtered = sortedStudentsForPrint.filter(s => (s.license_type || 'B') === selectedPrintType);
                   generateDetailedExamsPrint(filtered, examResults, agenceName, selectedDate);
