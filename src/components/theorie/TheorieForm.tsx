@@ -54,6 +54,7 @@ export interface FormData {
     dossierNumber?: string;
     webReference?: string;
     declarationNumber?: string;
+    trainingCertificateNumber?: string;
     institutionName?: string;
     institutionPermitNumber?: string;
     theoryHours?: string | number;
@@ -97,6 +98,23 @@ const stripTruckCardFields = (obj: Record<string, any>) => {
     return cleaned;
 };
 
+// توحيد الحقول المكررة تلقائياً عند الكتابة والحفظ باش تطلع بنفس القيمة فجميع المطبوعات
+const syncUnifiedFields = (obj: Record<string, any>) => {
+    const synced = { ...obj };
+
+    const declVal = synced.declarationNumber ?? synced.contractRef ?? synced.trainingCertificateNumber ?? '';
+    synced.declarationNumber = declVal;
+    synced.contractRef = declVal;
+    synced.trainingCertificateNumber = declVal;
+
+    const webRefVal = synced.webReference ?? synced.dossierNumber ?? synced.nationalRegisterNumber ?? '';
+    synced.webReference = webRefVal;
+    synced.dossierNumber = webRefVal;
+    synced.nationalRegisterNumber = webRefVal;
+
+    return synced;
+};
+
 export default function TheorieForm({
     formData,
     setFormData,
@@ -131,12 +149,12 @@ export default function TheorieForm({
                 }
             }
 
-            return stripTruckCardFields(newData) as FormData;
+            return stripTruckCardFields(syncUnifiedFields(newData)) as FormData;
         });
     };
 
     const onSaveSubmit = async (e: React.FormEvent) => {
-        setFormData((prev) => stripTruckCardFields(prev) as FormData);
+        setFormData((prev) => stripTruckCardFields(syncUnifiedFields(prev)) as FormData);
         await handleSubmit(e);
     };
 
@@ -145,6 +163,9 @@ export default function TheorieForm({
         (Number(formData.t3) || 0) + (Number(formData.t4) || 0) +
         (Number(formData.t5) || 0) + (Number(formData.t6) || 0)
     );
+
+    const declarationValue = formData.declarationNumber || formData.contractRef || formData.trainingCertificateNumber || '';
+    const webReferenceValue = formData.webReference || formData.dossierNumber || formData.nationalRegisterNumber || '';
 
     return (
         <form onSubmit={onSaveSubmit} className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-16" dir="rtl">
@@ -255,24 +276,32 @@ export default function TheorieForm({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                        {/* حقل موحد: رقم التصريح بالشرف = رقم وتاريخ عقد التكوين = رقم شهادة التكوين النظري والتطبيقي */}
                         <div className="flex flex-col gap-1.5">
                             <label className="text-xs font-bold text-slate-500">رقم التصريح بالشرف</label>
-                            <input type="text" value={formData.declarationNumber || ''} onChange={handleInputChange('declarationNumber')} placeholder="مثال: 2026/..." className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
+                            <input
+                                type="text"
+                                value={declarationValue}
+                                onChange={handleInputChange('declarationNumber')}
+                                className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm"
+                            />
                         </div>
 
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-bold text-slate-500">رقم الملف</label>
-                            <input type="text" value={formData.dossierNumber || ''} onChange={handleInputChange('dossierNumber')} placeholder="رقم الملف" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
-                        </div>
-
+                        {/* حقل موحد: الرقم الممنوح من طرف الإدارة (référence web) = رقم الملف = رقم التسجيل الوطني */}
                         <div className="flex flex-col gap-1.5">
                             <label className="text-xs font-bold text-slate-500">الرقم الممنوح من طرف الإدارة (référence web)</label>
-                            <input type="text" value={formData.webReference || ''} onChange={handleInputChange('webReference')} placeholder="Référence web" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" style={{ direction: 'ltr' }} />
+                            <input
+                                type="text"
+                                value={webReferenceValue}
+                                onChange={handleInputChange('webReference')}
+                                className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm"
+                                style={{ direction: 'ltr' }}
+                            />
                         </div>
 
                         <div className="flex flex-col gap-1.5">
                             <label className="text-xs font-bold text-slate-500">رقم الهاتف</label>
-                            <input type="text" value={formData.phone || ''} onChange={handleInputChange('phone')} placeholder="06..." className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" style={{ direction: 'ltr' }} />
+                            <input type="text" value={formData.phone || ''} onChange={handleInputChange('phone')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" style={{ direction: 'ltr' }} />
                         </div>
 
                         <div className="flex flex-col gap-1.5">
@@ -282,12 +311,12 @@ export default function TheorieForm({
 
                         <div className="flex flex-col gap-1.5">
                             <label className="text-xs font-bold text-slate-500">مكان الازدياد</label>
-                            <input type="text" value={formData.birthPlace || ''} onChange={handleInputChange('birthPlace')} placeholder="مكان الازدياد" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
+                            <input type="text" value={formData.birthPlace || ''} onChange={handleInputChange('birthPlace')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
                         </div>
 
                         <div className="flex flex-col gap-1.5">
                             <label className="text-xs font-bold text-slate-500">رقم بطاقة التعريف الوطنية (CIN)</label>
-                            <input type="text" value={formData.cin || ''} onChange={handleInputChange('cin')} placeholder="مثال: CD123456" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm uppercase" />
+                            <input type="text" value={formData.cin || ''} onChange={handleInputChange('cin')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm uppercase" />
                         </div>
 
                         <div className="flex flex-col gap-1.5">
@@ -297,7 +326,7 @@ export default function TheorieForm({
 
                         <div className="flex flex-col gap-1.5 sm:col-span-2">
                             <label className="text-xs font-bold text-slate-500">العنوان الحالي</label>
-                            <input type="text" value={formData.address || ''} onChange={handleInputChange('address')} placeholder="العنوان الكامل للمترشح" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
+                            <input type="text" value={formData.address || ''} onChange={handleInputChange('address')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
                         </div>
 
                         <div className="flex flex-col gap-1.5">
@@ -311,8 +340,13 @@ export default function TheorieForm({
                         </div>
 
                         <div className="flex flex-col gap-1.5">
+                            <label className="text-xs font-bold text-slate-500">تاريخ نهاية التكوين</label>
+                            <input type="date" value={formData.trainingEndDate || ''} onChange={handleInputChange('trainingEndDate')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" style={{ direction: 'ltr' }} />
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
                             <label className="text-xs font-bold text-slate-500">رخصة السياقة (تمديد) - رقم</label>
-                            <input type="text" value={formData.extensionPermitNumber || ''} onChange={handleInputChange('extensionPermitNumber')} placeholder="رقم الرخصة" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
+                            <input type="text" value={formData.extensionPermitNumber || ''} onChange={handleInputChange('extensionPermitNumber')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
                         </div>
 
                         <div className="flex flex-col gap-1.5">
@@ -322,32 +356,7 @@ export default function TheorieForm({
 
                         <div className="flex flex-col gap-1.5">
                             <label className="text-xs font-bold text-slate-500">رخصة السياقة (تمديد) - الصنف</label>
-                            <input type="text" value={formData.extensionPermitCategory || ''} onChange={handleInputChange('extensionPermitCategory')} placeholder="مثال: B" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-center font-bold text-slate-900 text-sm uppercase" />
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-bold text-slate-500">رقم التسجيل الوطني</label>
-                            <input type="text" value={formData.nationalRegisterNumber || ''} onChange={handleInputChange('nationalRegisterNumber')} placeholder="رقم التسجيل الوطني" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-bold text-slate-500">تاريخ نهاية التكوين</label>
-                            <input type="date" value={formData.trainingEndDate || ''} onChange={handleInputChange('trainingEndDate')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" style={{ direction: 'ltr' }} />
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-bold text-slate-500">رقم وتاريخ عقد التكوين</label>
-                            <input type="text" value={formData.contractRef || ''} onChange={handleInputChange('contractRef')} placeholder="رقم / تاريخ العقد" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-bold text-slate-500">ناجح في الدورة</label>
-                            <input type="text" value={formData.sessionPassed || ''} onChange={handleInputChange('sessionPassed')} placeholder="الدورة" className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" />
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <label className="text-xs font-bold text-slate-500">بتاريخ (النجاح)</label>
-                            <input type="date" value={formData.sessionPassedDate || ''} onChange={handleInputChange('sessionPassedDate')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-right font-bold text-slate-900 text-sm" style={{ direction: 'ltr' }} />
+                            <input type="text" value={formData.extensionPermitCategory || ''} onChange={handleInputChange('extensionPermitCategory')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-center font-bold text-slate-900 text-sm uppercase" />
                         </div>
                     </div>
                 </div>
@@ -355,7 +364,7 @@ export default function TheorieForm({
                 <div className="pt-6 border-t border-slate-100 flex flex-col items-center">
                     <div className="w-full max-w-md bg-slate-50 border border-slate-200 rounded-2xl p-6 text-center shadow-inner">
                         <label className="text-xs text-slate-400 font-bold tracking-widest">المبلغ الإجمالي</label>
-                        <input type="number" value={formData.totalPrice} onChange={handleInputChange('totalPrice')} onWheel={(e) => e.currentTarget.blur()} placeholder="0" className="w-full mt-3 h-20 bg-transparent text-5xl font-black text-center text-emerald-600 outline-none" />
+                        <input type="number" value={formData.totalPrice} onChange={handleInputChange('totalPrice')} onWheel={(e) => e.currentTarget.blur()} className="w-full mt-3 h-20 bg-transparent text-5xl font-black text-center text-emerald-600 outline-none" />
                         <span className="text-slate-400 text-sm font-bold">درهم</span>
                     </div>
 
@@ -387,7 +396,6 @@ export default function TheorieForm({
                             <input
                                 type="number"
                                 value={formData[`t${n}`] as number || ''}
-                                placeholder="0"
                                 onChange={handleInputChange(`t${n}`)}
                                 className="w-full h-12 bg-slate-50 border border-slate-200 rounded-xl text-center font-black text-lg outline-none focus:border-emerald-500 text-slate-900 shadow-inner"
                             />
@@ -534,8 +542,7 @@ export default function TheorieForm({
                                 }
                             });
                         }}
-                        placeholder="مثال: التلميذ غايب هاد السيمانة، غايجي غير الثلاثاء مع 10:00..."
-                        className="w-full min-h-[140px] p-6 bg-white border-2 border-amber-100 rounded-2xl outline-none focus:border-amber-400 text-slate-800 font-bold text-lg shadow-sm transition-all resize-none placeholder:text-slate-300 placeholder:font-normal"
+                        className="w-full min-h-[140px] p-6 bg-white border-2 border-amber-100 rounded-2xl outline-none focus:border-amber-400 text-slate-800 font-bold text-lg shadow-sm transition-all resize-none"
                     />
                 </div>
             </div>
@@ -563,7 +570,6 @@ export default function TheorieForm({
                                 <Search size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
                                 <input
                                     type="text"
-                                    placeholder="بحث في الأرشيف..."
                                     value={archiveSearchTerm}
                                     onChange={(e) => setArchiveSearchTerm(e.target.value)}
                                     className="w-full pl-4 pr-10 py-3 bg-slate-100 border-none rounded-xl text-sm font-bold outline-none focus:ring-2 ring-emerald-500/20"

@@ -165,10 +165,44 @@ const isTruckLicenseType = (licenseType?: string | null) => {
   return ['C', 'D', 'E'].includes(t);
 };
 
+const resolveUnifiedDeclRef = (source: any, card: any = {}) => {
+  return String(
+    source?.declarationNumber ??
+    source?.declaration_number ??
+    card?.declarationNumber ??
+    source?.contractRef ??
+    source?.contract_ref ??
+    card?.contractRef ??
+    source?.trainingCertificateNumber ??
+    source?.training_certificate_number ??
+    card?.trainingCertificateNumber ??
+    ''
+  ).trim();
+};
+
+const resolveUnifiedWebRef = (source: any, card: any = {}) => {
+  return String(
+    source?.webReference ??
+    source?.web_reference ??
+    card?.webReference ??
+    card?.web_reference ??
+    source?.dossierNumber ??
+    source?.dossier_number ??
+    card?.dossierNumber ??
+    source?.nationalRegisterNumber ??
+    source?.national_register_number ??
+    card?.nationalRegisterNumber ??
+    ''
+  ).trim();
+};
+
 function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: string) {
   if (isTruckLicenseType(data.licenseType)) {
     return null;
   }
+
+  const declVal = resolveUnifiedDeclRef(data, data);
+  const webRefVal = resolveUnifiedWebRef(data, data);
 
   return {
     birthDate: data.birthDate || '',
@@ -177,9 +211,10 @@ function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: str
     cinExpiry: data.cinExpiry || '',
     phone: (data.phone || '').trim(),
     address: (data.address || '').trim(),
-    dossierNumber: (data.dossierNumber || '').trim(),
-    webReference: (data.webReference || '').trim(),
-    declarationNumber: (data.declarationNumber || '').trim(),
+    dossierNumber: webRefVal,
+    webReference: webRefVal,
+    declarationNumber: declVal,
+    trainingCertificateNumber: declVal,
     institutionName: (data.institutionName || fallbackAgencyName || '').trim(),
     institutionPermitNumber: (data.institutionPermitNumber || '').trim(),
     theoryHours: Number(data.theoryHours ?? 20),
@@ -189,9 +224,9 @@ function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: str
     extensionPermitNumber: (data.extensionPermitNumber || '').trim(),
     extensionPermitDate: data.extensionPermitDate || '',
     extensionPermitCategory: (data.extensionPermitCategory || '').trim().toUpperCase(),
-    nationalRegisterNumber: (data.nationalRegisterNumber || '').trim(),
+    nationalRegisterNumber: webRefVal,
     trainingEndDate: data.trainingEndDate || '',
-    contractRef: (data.contractRef || '').trim(),
+    contractRef: declVal,
     sessionPassed: (data.sessionPassed || '').trim(),
     sessionPassedDate: data.sessionPassedDate || '',
   };
@@ -692,7 +727,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const [isTrainingRegisterOpen, setIsTrainingRegisterOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [registerBookCount, setRegisterBookCount] = useState(0);
-const [isCertModalOpen, setIsCertModalOpen] = useState(false);
+  const [isCertModalOpen, setIsCertModalOpen] = useState(false);
   const [isFleetModalOpen, setIsFleetModalOpen] = useState(false);
   const [fleetFormData, setFleetFormData] = useState({
     action_type: 'handover',
@@ -731,7 +766,9 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
     phone: '',
     address: '',
     dossierNumber: '',
+    webReference: '',
     declarationNumber: '',
+    trainingCertificateNumber: '',
     institutionName: agenceName || 'المؤسسة',
     institutionPermitNumber: '',
     theoryHours: 20,
@@ -749,6 +786,12 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
   });
 
   const [formData, setFormData] = useState<TheoryFormData>(getEmptyFormData);
+
+  const getAgencyName = (id: string | null | undefined) => {
+    if (!id) return agenceName || 'الوكالة';
+    const found = agencies.find((a) => String(a.id) === String(id));
+    return found?.name || agenceName || 'الوكالة';
+  };
 
   const fetchAgencies = async () => {
     const { data } = await supabase.from('agencies').select('id, name');
@@ -813,6 +856,9 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
       const isHeavy = s.license_type && s.license_type !== 'B';
       const card = (!isHeavy && s.candidate_card && typeof s.candidate_card === 'object') ? s.candidate_card : {};
 
+      const declVal = resolveUnifiedDeclRef(s, card);
+      const webRefVal = resolveUnifiedWebRef(s, card);
+
       setFormData({
         id: s.id,
         firstName: s.first_name || '',
@@ -860,9 +906,12 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
         cinExpiry: card.cinExpiry || '',
         phone: card.phone || s.phone || '',
         address: card.address || s.address || '',
-        dossierNumber: card.dossierNumber || '',
-        declarationNumber: card.declarationNumber || '',
-        webReference: card.webReference || card.web_reference || (s as any).web_reference || '',
+        dossierNumber: webRefVal,
+        webReference: webRefVal,
+        nationalRegisterNumber: webRefVal,
+        declarationNumber: declVal,
+        contractRef: declVal,
+        trainingCertificateNumber: declVal,
         institutionName: card.institutionName || agenceName || 'المؤسسة',
         institutionPermitNumber: card.institutionPermitNumber || '',
         theoryHours: card.theoryHours ?? 20,
@@ -872,9 +921,7 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
         extensionPermitNumber: card.extensionPermitNumber || '',
         extensionPermitDate: card.extensionPermitDate || '',
         extensionPermitCategory: card.extensionPermitCategory || '',
-        nationalRegisterNumber: card.nationalRegisterNumber || '',
         trainingEndDate: card.trainingEndDate || '',
-        contractRef: card.contractRef || '',
         sessionPassed: card.sessionPassed || '',
         sessionPassedDate: card.sessionPassedDate || '',
       });
@@ -882,27 +929,6 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
       resetForm();
     }
   }, [selectedStudentId, students, isEditing, agenceName]);
-
-  const handleAddCurrentToRegisterBook = () => {
-    const hasName = Boolean((formData.firstName || '').trim() || (formData.lastName || '').trim());
-    if (!hasName) {
-      alert("⚠️ يرجى اختيار أو إدخال معلومات المترشح أولاً");
-      return;
-    }
-    setRegisterBookCandidates((prev) => {
-      if (prev.length >= 5) return prev;
-      return [...prev, { ...formData }];
-    });
-  };
-
-  const handleOpenRegisterBook = () => {
-    setRegisterBookCandidates((prev) => {
-      if (prev.length > 0) return prev;
-      const hasName = Boolean((formData.firstName || '').trim() || (formData.lastName || '').trim());
-      return hasName ? [{ ...formData }] : [];
-    });
-    setIsRegisterBookOpen(true);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1045,156 +1071,34 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
     }
   };
 
-  const getAgencyName = (id: string | null | undefined) => {
-    if (!id) return 'Boudinar HQ';
-    const a = agencies.find(a => String(a.id) === String(id));
-    return a ? a.name : 'غير محدد';
-  };
+  const handleSaveStudentExam = async (studentId: string, data: HeavyExamData) => {
+    const target = students.find((s) => String(s.id) === String(studentId));
+    if (!target) return;
 
-  const handleSaveStudentExam = async (studentId: string, updatedExamData: HeavyExamData) => {
-    try {
-      const student = students.find(s => s.id === studentId);
-      if (!student) return;
+    const isHeavy = Boolean(target.license_type && target.license_type !== 'B');
+    const tableName = isHeavy ? 'truck_students' : 'students';
+    const nextNotes = serializeHeavyExamData(target.notes, data);
 
-      const oldExamData = parseHeavyExamData(student);
-
-      const totalFailures =
-        (updatedExamData.theory_result === 'echoue' ? 1 : 0) +
-        (updatedExamData.theory_result_2 === 'echoue' ? 1 : 0) +
-        (updatedExamData.practical_result === 'echoue' ? 1 : 0) +
-        (updatedExamData.practical_result_2 === 'echoue' ? 1 : 0);
-
-      const isTotalFailure = totalFailures >= 2;
-      const isTheoryPassed = updatedExamData.theory_result === 'admis' || updatedExamData.theory_result_2 === 'admis';
-      const isPracticalPassed = updatedExamData.practical_result === 'admis' || updatedExamData.practical_result_2 === 'admis';
-      const isWinner = isTheoryPassed && isPracticalPassed;
-
-      const examDate = isTheoryPassed
-        ? (updatedExamData.practical_date || updatedExamData.theory_date || null)
-        : (updatedExamData.theory_date || null);
-
-      let examStatus = '';
-      if (isWinner) {
-        examStatus = 'ناجح';
-      } else if (isTotalFailure) {
-        examStatus = 'راسب نهائياً';
-      } else if (isTheoryPassed) {
-        examStatus = 'مؤجل';
-      } else if (updatedExamData.theory_result === 'echoue') {
-        examStatus = 'راسب';
-      }
-
-      const serializedNotes = serializeHeavyExamData(student.notes, updatedExamData);
-
-      const { error } = await supabase
-        .from('truck_students')
-        .update({
-          exam_date: examDate,
-          exam_status: examStatus || null,
-          notes: serializedNotes
-        })
-        .eq('id', studentId);
-
-      if (error) throw error;
-
-      const student_name = `${student.first_name} ${student.last_name}`;
-      const licenseType = student.license_type || 'C';
-      let notificationMsg = '';
-
-      if (updatedExamData.practical_result_2 && !oldExamData.practical_result_2) {
-        if (updatedExamData.practical_result_2 === 'admis') {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) نجح في التطبيقي 2 - ناجح نهائياً 🎉`;
-        } else {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) سقط في التطبيقي 2 - راسب نهائياً ❌`;
-        }
-      }
-      else if (updatedExamData.practical_result && !oldExamData.practical_result) {
-        if (updatedExamData.practical_result === 'admis') {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) نجح في التطبيقي 1 - ناجح نهائياً 🎉`;
-        } else {
-          if (isTotalFailure) {
-            notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) رسب في التطبيقي 1 - راسب نهائياً ❌`;
-          } else {
-            notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) رسب في التطبيقي 1`;
-          }
-        }
-      }
-      else if (updatedExamData.theory_result_2 && !oldExamData.theory_result_2) {
-        if (updatedExamData.theory_result_2 === 'admis') {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) نجح في النظري 2`;
-        } else {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) سقط في النظري 2 - راسب نهائياً ❌`;
-        }
-      }
-      else if (updatedExamData.theory_result && !oldExamData.theory_result) {
-        if (updatedExamData.theory_result === 'admis') {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) نجح في النظري 1`;
-        } else {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) رسب في النظري 1`;
-        }
-      } else {
-        if (isWinner) {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) ناجح نهائياً 🎉`;
-        } else if (isTotalFailure) {
-          notificationMsg = `المترشح ${student_name} (صنف ${licenseType}) راسب نهائياً ❌`;
-        } else {
-          notificationMsg = `📢 ${instructorName} حدث بيانات امتحان المترشح ${student_name}`;
-        }
-      }
-
-      await supabase.from('notifications').insert([{
-        agence_id: agenceId,
-        agency: agenceName,
-        staff_name: instructorName,
-        message: notificationMsg,
-        is_read: false,
-        type: 'STUDENT_UPDATE',
-        category: 'exams',
-        created_at: new Date().toISOString()
-      }]);
-
-      await fetchStudents();
-      alert("تم حفظ بيانات الامتحان بنجاح! ✅");
-    } catch (err: any) {
-      alert("خطأ أثناء حفظ الامتحان: " + err.message);
-      throw err;
-    }
-  };
-
-  const sortedStudentsForPrint = useMemo(() => {
-    const selMonth = selectedDate.getMonth();
-    const selYear = selectedDate.getFullYear();
-
-    return students
-      .filter(s => {
-        if (!s.exam_date || s.exam_date.trim() === '') return false;
-        const d = new Date(s.exam_date);
-        return d.getMonth() === selMonth && d.getFullYear() === selYear;
+    const { error } = await supabase
+      .from(tableName)
+      .update({
+        notes: nextNotes,
+        exam_date: data.theory_date || target.exam_date || null,
       })
-      .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime());
-  }, [students, selectedDate]);
+      .eq('id', studentId);
+
+    if (error) throw error;
+    await fetchStudents();
+  };
 
   const uploadFleetImages = async (files: File[]): Promise<string[]> => {
-    if (!files || files.length === 0) return [];
     const urls: string[] = [];
-
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      const ext = file.name.split('.').pop();
-      const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`;
-
-      const { data } = await supabase.storage
-        .from('vehicle-photos')
-        .upload(fileName, file);
-
-      if (data) {
-        const { data: pub } = supabase.storage
-          .from('vehicle-photos')
-          .getPublicUrl(fileName);
-
-        if (pub?.publicUrl) {
-          urls.push(pub.publicUrl);
-        }
+    for (const file of files) {
+      const filePath = `fleet/${Date.now()}-${file.name}`;
+      const { error } = await supabase.storage.from('fleet-images').upload(filePath, file);
+      if (!error) {
+        const { data } = supabase.storage.from('fleet-images').getPublicUrl(filePath);
+        if (data?.publicUrl) urls.push(data.publicUrl);
       }
     }
     return urls;
@@ -1202,46 +1106,48 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
 
   const handleFleetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     try {
+      const uploadedUrls = await uploadFleetImages(fleetImages);
+      const mappedUrls = uploadedUrls.map((url) =>
+        JSON.stringify({ type: fleetFormData.action_type, url })
+      );
+
       if (fleetFormData.action_type === 'handover') {
-        const uploadedHandoverUrls = await uploadFleetImages(fleetImages);
-        const handoverMapped = uploadedHandoverUrls.map(url => JSON.stringify({ type: 'handover', url: url }));
-
-        const { error } = await supabase.from('fleet_operations').insert([{
-          vehicle_name: fleetFormData.vehicle_name,
-          action_type: 'handover',
-          operator_name: instructorName,
-          counterparty_name: fleetFormData.counterparty_name,
-          log_date: fleetFormData.log_date,
-          log_time: fleetFormData.log_time,
-          km_reading: Number(fleetFormData.km_reading),
-          status: 'open',
-          images_urls: handoverMapped
-        }]);
-        if (error) throw error;
-
+        const { error: insertErr } = await supabase.from('fleet_operations').insert([
+          {
+            action_type: 'handover',
+            vehicle_name: fleetFormData.vehicle_name,
+            counterparty_name: fleetFormData.counterparty_name,
+            log_date: fleetFormData.log_date,
+            log_time: fleetFormData.log_time,
+            km_reading: Number(fleetFormData.km_reading) || 0,
+            images_urls: mappedUrls,
+            status: 'open',
+          },
+        ]);
+        if (insertErr) throw insertErr;
       } else {
-        const { data: openRow, error: fetchErr } = await supabase.from('fleet_operations')
+        const { data: openRows } = await supabase
+          .from('fleet_operations')
           .select('*')
           .eq('vehicle_name', fleetFormData.vehicle_name)
           .eq('status', 'open')
           .order('created_at', { ascending: false })
-          .limit(1)
-          .single();
+          .limit(1);
 
-        if (fetchErr || !openRow) {
-          throw new Error("لا توجد عملية تسليم مفتوحة لهذه السيارة لتسجيل إرجاعها.");
+        const openRow = openRows?.[0];
+        if (!openRow) {
+          throw new Error('لا يوجد تسليم مفتوح لهذه السيارة');
         }
 
-        const uploadedReturnUrls = await uploadFleetImages(fleetImages);
-        const returnMapped = uploadedReturnUrls.map(url => JSON.stringify({ type: 'return', url: url }));
-
         const existingImages = openRow.images_urls || [];
-        const finalCombinedImages = [...existingImages, ...returnMapped];
+        const finalCombinedImages = [...existingImages, ...mappedUrls];
         const distance = Number(fleetFormData.km_reading) - Number(openRow.km_reading);
 
-        const { error: updateErr } = await supabase.from('fleet_operations')
+        const { error: updateErr } = await supabase
+          .from('fleet_operations')
           .update({
             log_date_return: fleetFormData.log_date,
             log_time_return: fleetFormData.log_time,
@@ -1249,7 +1155,7 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
             fuel_expenses: Number(fleetFormData.fuel_expenses) || 0,
             images_urls: finalCombinedImages,
             distance_traveled: distance,
-            status: 'closed'
+            status: 'closed',
           })
           .eq('id', openRow.id);
 
@@ -1263,16 +1169,19 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
       else if (fleetFormData.vehicle_name.includes('Peugeot')) agencyVal = 'Boudinar';
       else if (fleetFormData.vehicle_name.includes('Mercedes 190')) agencyVal = 'Boudinar';
 
-      const notifMsg = fleetFormData.action_type === 'handover'
-        ? `📥 تم تسليم سيارة: ${fleetFormData.vehicle_name}`
-        : `📤 تم إرجاع سيارة: ${fleetFormData.vehicle_name}`;
+      const notifMsg =
+        fleetFormData.action_type === 'handover'
+          ? `📥 تم تسليم سيارة: ${fleetFormData.vehicle_name}`
+          : `📤 تم إرجاع سيارة: ${fleetFormData.vehicle_name}`;
 
-      await supabase.from('fleet_operations_notifications').insert([{
-        agency: agencyVal,
-        vehicle_name: fleetFormData.vehicle_name,
-        message: notifMsg,
-        is_read: false
-      }]);
+      await supabase.from('fleet_operations_notifications').insert([
+        {
+          agency: agencyVal,
+          vehicle_name: fleetFormData.vehicle_name,
+          message: notifMsg,
+          is_read: false,
+        },
+      ]);
 
       alert('✅ تم تسجيل العملية بنجاح');
       setIsFleetModalOpen(false);
@@ -1287,7 +1196,6 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
         fuel_expenses: '',
       });
       setFleetImages([]);
-
     } catch (error: any) {
       alert('Error: ' + error.message);
     } finally {
@@ -1297,9 +1205,9 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
 
   const filteredHeavyStudents = useMemo(() => {
     return students
-      .filter(s => s.license_type && s.license_type !== 'B')
-      .filter(s => s.exam_date && s.exam_date.trim() !== '')
-      .filter(s => {
+      .filter((s) => s.license_type && s.license_type !== 'B')
+      .filter((s) => s.exam_date && s.exam_date.trim() !== '')
+      .filter((s) => {
         if (!examSearchTerm) return true;
         const term = examSearchTerm.toLowerCase();
         return (
@@ -1309,6 +1217,172 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
       })
       .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime());
   }, [students, examSearchTerm]);
+
+  // فلترة التلامذ الذين لديهم تاريخ امتحان أول فقط في الشهر والسنة المختارين في selectedDate لطباعة النتائج
+  const selectedMonthStudentsForPrint = useMemo(() => {
+    const targetYear = selectedDate.getFullYear();
+    const targetMonth = selectedDate.getMonth();
+
+    return [...students]
+      .filter((s) => {
+        const firstExamDateStr = String(
+          s.exam_date ||
+          (s as any).examDate ||
+          (s as any).exam1Date ||
+          ''
+        ).trim();
+        if (!firstExamDateStr) return false;
+        const parsed = new Date(firstExamDateStr);
+        if (Number.isNaN(parsed.getTime())) return false;
+        return parsed.getFullYear() === targetYear && parsed.getMonth() === targetMonth;
+      })
+      .sort((a, b) => {
+        const aDate = new Date(String(a.exam_date || (a as any).examDate || (a as any).exam1Date)).getTime();
+        const bDate = new Date(String(b.exam_date || (b as any).examDate || (b as any).exam1Date)).getTime();
+        return aDate - bDate;
+      });
+  }, [students, selectedDate]);
+
+  // استخراج الناجحين من الشهر المختار بنفس ترتيب PrintDetailedResults وتعبئة جميع الحقول من المترشح مع توحيد المكرر
+  const passedCandidatesFromResults = useMemo(() => {
+    const monthNames = [
+      'يناير', 'فبراير', 'مارس', 'أبريل', 'ماي', 'يونيو',
+      'يوليوز', 'غشت', 'شتنبر', 'أكتوبر', 'نوفمبر', 'دجنبر',
+    ];
+    const targetYear = selectedDate.getFullYear();
+    const targetMonth = selectedDate.getMonth();
+    const monthLabel = `${monthNames[targetMonth]} ${targetYear}`;
+    const fallbackMonthDate = selectedDate.toISOString().split('T')[0];
+
+    const list: TheoryFormData[] = [];
+
+    for (const student of students) {
+      const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+      const matched = examResults.find((r: any) => {
+        const sameId = student.id && r.student_id && String(r.student_id) === String(student.id);
+        const rName = String(r.student_name || r.studentName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return sameId || (fullName && rName === fullName);
+      });
+
+      if (!matched) continue;
+
+      // التأكد من أن النتيجة تابعة للشهر المختار
+      const resDateRaw = (matched as any).updated_at || (matched as any).created_at || (matched as any).exam_date || student.exam_date || '';
+      if (resDateRaw) {
+        const parsedResDate = new Date(resDateRaw);
+        if (!Number.isNaN(parsedResDate.getTime())) {
+          if (parsedResDate.getFullYear() !== targetYear || parsedResDate.getMonth() !== targetMonth) {
+            continue;
+          }
+        }
+      }
+
+      const passT1 = matched.theory_result === 'admis';
+      const failT1 = matched.theory_result === 'echoue';
+      const passT2 = matched.theory_result_2 === 'admis';
+      const passP1 = matched.practical_result === 'admis';
+      const failP1 = matched.practical_result === 'echoue';
+      const passP2 = matched.practical_result_2 === 'admis';
+
+      const isAdmis =
+        (passT1 && passP1) ||
+        (failT1 && passT2 && passP1) ||
+        (passT1 && failP1 && passP2);
+
+      if (!isAdmis) continue;
+
+      const isFirstSessionPass = (passT1 && passP1) || (failT1 && passT2 && passP1);
+      const sessionPassed = isFirstSessionPass
+        ? `الامتحان الأول - ${monthLabel}`
+        : `الامتحان الثاني - ${monthLabel}`;
+
+      // تاريخ النجاح هو نهار تعمير/تحديث النتيجة في exam_results أولاً
+      const rawResultDate =
+        (matched as any).updated_at ||
+        (matched as any).created_at ||
+        (isFirstSessionPass
+          ? ((matched as any).exam_date || student.exam_date || fallbackMonthDate)
+          : ((matched as any).exam2_date || (student as any).exam2_date || student.exam_date || fallbackMonthDate));
+
+      const sessionPassedDate = String(rawResultDate).split('T')[0] || fallbackMonthDate;
+
+      const isHeavy = Boolean(student.license_type && student.license_type !== 'B');
+      const card = !isHeavy && student.candidate_card && typeof student.candidate_card === 'object'
+        ? student.candidate_card
+        : {};
+
+      const declVal = resolveUnifiedDeclRef(student, card);
+      const webRefVal = resolveUnifiedWebRef(student, card);
+
+      list.push({
+        id: student.id,
+        firstName: student.first_name || '',
+        lastName: student.last_name || '',
+        totalPrice: student.total_price || '',
+        t1: isHeavy ? (student.t1 || '') : (student.tranche_1 || ''),
+        t2: isHeavy ? (student.t2 || '') : (student.tranche_2 || ''),
+        t3: isHeavy ? (student.t3 || '') : (student.tranche_3 || ''),
+        t4: isHeavy ? (student.t4 || '') : (student.tranche_4 || ''),
+        t5: isHeavy ? (student.t5 || '') : (student.tranche_5 || ''),
+        t6: isHeavy ? (student.t6 || '') : (student.tranche_6 || ''),
+        t1_date: student.t1_date || null,
+        t2_date: student.t2_date || null,
+        t3_date: student.t3_date || null,
+        t4_date: student.t4_date || null,
+        t5_date: student.t5_date || null,
+        t6_date: student.t6_date || null,
+        t1_timbre: Number(student.t1_timbre_amount) || 0,
+        t2_timbre: Number(student.t2_timbre_amount) || 0,
+        t3_timbre: Number(student.t3_timbre_amount) || 0,
+        t4_timbre: Number(student.t4_timbre_amount) || 0,
+        t5_timbre: Number(student.t5_timbre_amount) || 0,
+        t6_timbre: Number(student.t6_timbre_amount) || 0,
+        t1_medical: typeof student.t1_medical_paid === 'string' ? student.t1_medical_paid : '',
+        t2_medical: typeof student.t2_medical_paid === 'string' ? student.t2_medical_paid : '',
+        t3_medical: typeof student.t3_medical_paid === 'string' ? student.t3_medical_paid : '',
+        t4_medical: typeof student.t4_medical_paid === 'string' ? student.t4_medical_paid : '',
+        t5_medical: typeof student.t5_medical_paid === 'string' ? student.t5_medical_paid : '',
+        t6_medical: typeof student.t6_medical_paid === 'string' ? student.t6_medical_paid : '',
+        pratiqueNote: student.pratique_note || '',
+        registrationDate: student.registration_date ? student.registration_date.split('T')[0] : '',
+        examDate: student.exam_date || '',
+        licenseType: student.license_type || 'B',
+        trainingLocation: student.training_location || 'lboubsi',
+        paidTimbreIn: student.paid_timbre_in || 0,
+        paidMedicalIn: student.paid_medical_in || 0,
+        notes: student.notes || '',
+        status: (student as any).status || 'active',
+        birthDate: card.birthDate || (student as any).birth_date || '',
+        birthPlace: card.birthPlace || (student as any).birth_place || '',
+        cin: card.cin || (student as any).cin || '',
+        cinExpiry: card.cinExpiry || (student as any).cin_expiry || '',
+        phone: card.phone || student.phone || '',
+        address: card.address || student.address || '',
+        dossierNumber: webRefVal,
+        webReference: webRefVal,
+        nationalRegisterNumber: webRefVal,
+        declarationNumber: declVal,
+        contractRef: declVal,
+        trainingCertificateNumber: declVal,
+        institutionName: card.institutionName || agenceName || 'المؤسسة',
+        institutionPermitNumber: card.institutionPermitNumber || '',
+        theoryHours: card.theoryHours ?? 20,
+        practicalHours: card.practicalHours ?? 20,
+        exam1Date: card.exam1Date || student.exam_date || '',
+        exam2Date: card.exam2Date || '',
+        extensionPermitNumber: card.extensionPermitNumber || (student as any).extension_permit_number || '',
+        extensionPermitDate: card.extensionPermitDate || (student as any).extension_permit_date || '',
+        extensionPermitCategory: card.extensionPermitCategory || (student as any).extension_permit_category || '',
+        trainingEndDate: card.trainingEndDate || (student as any).training_end_date || '',
+        sessionPassed,
+        sessionPassedDate,
+      });
+    }
+
+    return list;
+  }, [students, examResults, selectedDate, agenceName]);
+
+  void registerBookCandidates;
 
   return (
     <div className="min-h-screen w-full bg-[#F4F7F5] flex flex-col font-black italic uppercase tracking-tighter" dir="rtl">
@@ -1374,28 +1448,28 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
                   <span>🪪 بطاقة المترشح</span>
                 </button>
                 <button
-  type="button"
-  onClick={() => setIsRegisterBookOpen(true)}
-  className="flex items-center justify-center gap-1.5 text-slate-900 bg-amber-50 hover:bg-amber-100 px-4 py-1.5 rounded-full text-xs font-black transition-colors border border-amber-200 shadow-sm cursor-pointer"
->
-  <BookOpen size={14} />
-  <span>📖 سجل المؤسسة ({registerBookCount}/5)</span>
-</button>
-<button
-  type="button"
-  onClick={() => setIsCertModalOpen(true)}
-  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
->
-  <FileCheck2 size={15} />
-  <span>شهادة نهاية التكوين</span>
-</button>
-<button
-    type="button"
-    onClick={() => setIsTrainingRegisterOpen(true)}
-    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-black transition-colors cursor-pointer"
->
-    سجل شهادة التكوين النظري والتطبيقي
-</button>
+                  type="button"
+                  onClick={() => setIsRegisterBookOpen(true)}
+                  className="flex items-center justify-center gap-1.5 text-slate-900 bg-amber-50 hover:bg-amber-100 px-4 py-1.5 rounded-full text-xs font-black transition-colors border border-amber-200 shadow-sm cursor-pointer"
+                >
+                  <BookOpen size={14} />
+                  <span>📖 سجل المؤسسة ({registerBookCount}/5)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCertModalOpen(true)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <FileCheck2 size={15} />
+                  <span>شهادة نهاية التكوين</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsTrainingRegisterOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-black transition-colors cursor-pointer"
+                >
+                  سجل شهادة التكوين النظري والتطبيقي
+                </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-4">
                 <div className="flex justify-center w-full">
@@ -1499,25 +1573,34 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
       />
 
       <RegisterBookPrint
-  isOpen={isRegisterBookOpen}
-  onClose={() => setIsRegisterBookOpen(false)}
-  currentCandidate={formData}
-  onClearCurrentCandidate={resetForm}
-  agenceId={agenceId}
-  onConfirmedCountChange={setRegisterBookCount}
-/>
-<EndTrainingCertPrint
-  isOpen={isCertModalOpen}
-  onClose={() => setIsCertModalOpen(false)}
-  candidate={formData}
-  agenceId={agenceId}
-/>
-<TrainingRegisterPrint
-    isOpen={isTrainingRegisterOpen}
-    onClose={() => setIsTrainingRegisterOpen(false)}
-    activeCandidate={formData}
-    agenceId={agenceName}
-/>
+        isOpen={isRegisterBookOpen}
+        onClose={() => setIsRegisterBookOpen(false)}
+        currentCandidate={formData}
+        onClearCurrentCandidate={resetForm}
+        agenceId={agenceId}
+        onConfirmedCountChange={setRegisterBookCount}
+        students={passedCandidatesFromResults}
+        examResults={examResults}
+        reportDate={selectedDate}
+      />
+
+      <EndTrainingCertPrint
+        isOpen={isCertModalOpen}
+        onClose={() => setIsCertModalOpen(false)}
+        candidate={formData}
+        agenceId={agenceId}
+      />
+
+      <TrainingRegisterPrint
+        isOpen={isTrainingRegisterOpen}
+        onClose={() => setIsTrainingRegisterOpen(false)}
+        candidates={passedCandidatesFromResults}
+        activeCandidate={formData}
+        agenceId={agenceName}
+        students={passedCandidatesFromResults}
+        examResults={examResults}
+      />
+
       {isFleetModalOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm" dir="rtl">
           <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl w-full max-w-lg border border-slate-200">
@@ -1680,7 +1763,9 @@ const [isCertModalOpen, setIsCertModalOpen] = useState(false);
               <button
                 type="button"
                 onClick={() => {
-                  const filtered = sortedStudentsForPrint.filter(s => (s.license_type || 'B') === selectedPrintType);
+                  const filtered = selectedMonthStudentsForPrint.filter(
+                    (s) => (s.license_type || 'B') === selectedPrintType
+                  );
                   generateDetailedExamsPrint(filtered, examResults, agenceName, selectedDate);
                   setIsPrintModalOpen(false);
                 }}

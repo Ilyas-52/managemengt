@@ -20,8 +20,14 @@ export const generateDetailedExamsPrint = (students: any[], examResults: any[], 
     const currentYear = currentDate.getFullYear();
 
     const rows = students.map(student => {
-        const name = `${student.first_name} ${student.last_name}`;
-        const r = examResults.find(res => res.student_name === name) || {} as Partial<ExamResult>;
+        const name = `${student.first_name || ''} ${student.last_name || ''}`.trim();
+        const normalizedName = name.replace(/\s+/g, ' ').toLowerCase();
+
+        const r = (Array.isArray(examResults) ? examResults : []).find((res: any) => {
+            const sameId = student?.id && res?.student_id && String(res.student_id) === String(student.id);
+            const resName = String(res?.student_name || res?.studentName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            return sameId || (normalizedName && resName === normalizedName);
+        }) || {} as Partial<ExamResult>;
 
         const passT1 = r.theory_result === 'admis';
         const failT1 = r.theory_result === 'echoue';

@@ -15,46 +15,36 @@ interface CandidateCardPrintProps {
 
 const CANDIDATE_CATEGORIES = ['A', 'A1', 'B', 'C', 'D', 'E', 'F'];
 
-// مطابقة بيانات بطاقة المترشح حسب الوكالة الحالية:
-// - Boudinar -> بودينار | رخصة 3511 | Peugeot 208 + 9165-أ-76
-// - Krona -> كرونا | رخصة EEC/22/144 | Dacia Sandero + 11351-أ-76
-// - Azghar -> تازغين | رخصة 6210 | Clio + 10638-أ-76
-// - Tazaghine -> أزغار | رخصة EEC/22164 | Opel + 8633-أ-76
+// مطابقة بيانات بطاقة المترشح حسب الوكالة الحالية، مع جعل اسم المؤسسة "يونس زرياح" في جميع الوكالات
 const AGENCY_CARD_MAPPING: Record<
     string,
     {
-        institutionArabic: string;
         permitNumber: string;
         vehicleModel: string;
         plateLtr: string;
     }
 > = {
     boudinar: {
-        institutionArabic: 'بودينار',
         permitNumber: '3511',
         vehicleModel: 'Peugeot 208',
         plateLtr: '9165-أ-76',
     },
     'boudinar hq': {
-        institutionArabic: 'بودينار',
         permitNumber: '3511',
         vehicleModel: 'Peugeot 208',
         plateLtr: '9165-أ-76',
     },
     krona: {
-        institutionArabic: 'كرونا',
         permitNumber: 'EEC/22/144',
         vehicleModel: 'Dacia Sandero',
         plateLtr: '11351-أ-76',
     },
     azghar: {
-        institutionArabic: 'تازغين',
         permitNumber: '6210',
         vehicleModel: 'Clio',
         plateLtr: '10638-أ-76',
     },
     tazaghine: {
-        institutionArabic: 'أزغار',
         permitNumber: 'EEC/22164',
         vehicleModel: 'Opel',
         plateLtr: '8633-أ-76',
@@ -67,9 +57,7 @@ const getCardAgencyDetails = (formData: TheoryFormData, agenceName?: string) => 
     const agencyKey = normalizeAgencyKey(agenceName);
     const mapped = agencyKey ? AGENCY_CARD_MAPPING[agencyKey] : undefined;
 
-    const institutionArabic =
-        mapped?.institutionArabic ||
-        String(formData.institutionName || agenceName || '').trim();
+    const institutionArabic = 'يونس زرياح';
 
     const permitNumber =
         String(formData.institutionPermitNumber || '').trim() ||
@@ -131,7 +119,7 @@ export default function CandidateCardPrint({
     };
 
     const renderCardSheet = () => (
-        <div className="candidate-card-frame border-[2px] border-slate-950 px-4 py-3 bg-white flex flex-col justify-between text-slate-950 text-[13.5px] sm:text-[14px]" dir="rtl">
+        <div className="candidate-card-frame border-[2px] border-slate-950 px-4 py-3 bg-white flex flex-col justify-between text-slate-950 text-[15px] sm:text-[15.5px]" dir="rtl">
             {/* العنوان العلوي + مربع فارغ للكتابة اليدوية + PHOTO */}
             <div className="grid grid-cols-12 items-start gap-2">
                 <div className="col-span-3 flex justify-start">
@@ -142,16 +130,16 @@ export default function CandidateCardPrint({
 
                 <div className="col-span-6 text-center space-y-1">
                     <div className="inline-block border-[2px] border-slate-950 px-6 py-1 shadow-[3px_3px_0px_#0f172a] bg-white">
-                        <h1 className="text-xl sm:text-[22px] font-black leading-tight">بطاقة المترشح</h1>
+                        <h1 className="text-2xl sm:text-[25px] font-black leading-tight">بطاقة المترشح</h1>
                     </div>
-                    <div className="text-xs font-bold leading-snug text-slate-900">
+                    <div className="text-[13.5px] font-bold leading-snug text-slate-900">
                         <div>بيانات خاصة</div>
                         <div>بمؤسسة تعليم السياقة</div>
                     </div>
                 </div>
 
                 <div className="col-span-3 flex justify-end">
-                    <div className="w-[74px] h-[84px] border-[1.75px] border-slate-950 flex items-center justify-center text-xs font-black tracking-wider bg-white -rotate-6">
+                    <div className="w-[74px] h-[84px] border-[1.75px] border-slate-950 flex items-center justify-center text-[13px] font-black tracking-wider bg-white -rotate-6">
                         PHOTO
                     </div>
                 </div>
@@ -159,23 +147,23 @@ export default function CandidateCardPrint({
 
             {/* أرقام الملف والتصريح والهاتف */}
             <div className="flex flex-col items-end gap-1.5 font-bold">
-                <div className="w-full sm:w-[72%] flex items-baseline gap-2">
+                <div className="w-full sm:w-[74%] flex items-baseline gap-2">
                     <span className="shrink-0">• رقم التصريح بالشرف:</span>
-                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[19px]">
+                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[21px]">
                         {formData.declarationNumber || ''}
                     </span>
                 </div>
 
-                <div className="w-full sm:w-[72%] flex items-baseline gap-2">
+                <div className="w-full sm:w-[74%] flex items-baseline gap-2">
                     <span className="shrink-0">• رقم الملف:</span>
-                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[19px]">
+                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[21px]">
                         {formData.dossierNumber || ''}
                     </span>
                 </div>
 
-                <div className="w-full sm:w-[72%] flex items-baseline gap-2">
+                <div className="w-full sm:w-[74%] flex items-baseline gap-2">
                     <span className="shrink-0">• رقم الهاتف:</span>
-                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[19px]" dir="ltr">
+                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[21px]" dir="ltr">
                         {formData.phone || ''}
                     </span>
                 </div>
@@ -185,7 +173,7 @@ export default function CandidateCardPrint({
             <div className="border-[1.75px] border-slate-950 px-3.5 py-2.5 space-y-2 font-bold bg-white">
                 <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="shrink-0">اسم المؤسسة</span>
-                    <span className="min-w-[120px] max-w-[220px] flex-1 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[19px]">
+                    <span className="min-w-[120px] max-w-[220px] flex-1 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[21px]">
                         {institutionArabic}
                     </span>
                     <span className="shrink-0">لتعليم السياقة</span>
@@ -193,7 +181,7 @@ export default function CandidateCardPrint({
 
                 <div className="flex items-baseline gap-2">
                     <span className="shrink-0">رقم الرخصة:</span>
-                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[19px]">
+                    <span className="w-44 text-center font-black text-slate-950 border-b border-dotted border-slate-900 min-h-[21px]">
                         {permitNumber}
                     </span>
                 </div>
@@ -202,7 +190,7 @@ export default function CandidateCardPrint({
             {/* شريط بيانات خاصة بالمترشح */}
             <div className="flex items-center justify-center gap-0">
                 <div className="w-4 h-6 border-y-[1.75px] border-r-[1.75px] border-slate-950 bg-white" />
-                <div className="border-[1.75px] border-slate-950 px-6 sm:px-10 py-1 text-xs sm:text-[13px] font-black bg-white">
+                <div className="border-[1.75px] border-slate-950 px-6 sm:px-10 py-1 text-[14.5px] sm:text-[15px] font-black bg-white">
                     بيانات خاصة بالمترشح
                 </div>
                 <div className="w-4 h-6 border-y-[1.75px] border-l-[1.75px] border-slate-950 bg-white" />
@@ -212,7 +200,7 @@ export default function CandidateCardPrint({
             <div className="space-y-2 font-bold">
                 <div className="flex items-baseline gap-2">
                     <span className="shrink-0">الاسم العائلي و الشخصي:</span>
-                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                         {fullCandidateName}
                     </span>
                 </div>
@@ -220,13 +208,13 @@ export default function CandidateCardPrint({
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-baseline">
                     <div className="sm:col-span-6 flex items-baseline gap-2">
                         <span className="shrink-0">تاريخ الازدياد:</span>
-                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                             {formatDateSlash(formData.birthDate)}
                         </span>
                     </div>
                     <div className="sm:col-span-6 flex items-baseline gap-2">
                         <span className="shrink-0">مكان الازدياد:</span>
-                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                             {formData.birthPlace || ''}
                         </span>
                     </div>
@@ -235,13 +223,13 @@ export default function CandidateCardPrint({
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-baseline">
                     <div className="sm:col-span-7 flex items-baseline gap-2">
                         <span className="shrink-0">رقم بطاقة التعريف الوطنية:</span>
-                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 uppercase min-h-[19px]">
+                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 uppercase min-h-[21px]">
                             {formData.cin || ''}
                         </span>
                     </div>
                     <div className="sm:col-span-5 flex items-baseline gap-2">
                         <span className="shrink-0">صلاحياتها:</span>
-                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                        <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                             {formatDateSlash(formData.cinExpiry)}
                         </span>
                     </div>
@@ -255,7 +243,7 @@ export default function CandidateCardPrint({
                             return (
                                 <span
                                     key={cat}
-                                    className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[13px] font-black ${
+                                    className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-[15px] font-black ${
                                         isSelected
                                             ? 'border-[1.75px] border-slate-950 text-slate-950'
                                             : 'text-slate-900'
@@ -270,14 +258,14 @@ export default function CandidateCardPrint({
 
                 <div className="flex items-baseline gap-2">
                     <span className="shrink-0">العنوان الحالي:</span>
-                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                         {formData.address || ''}
                     </span>
                 </div>
 
                 <div className="flex items-baseline gap-2">
                     <span className="shrink-0">تاريخ ابتداء التدريب بالمؤسسة:</span>
-                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                         {formatDateSlash(formData.registrationDate)}
                     </span>
                 </div>
@@ -285,13 +273,13 @@ export default function CandidateCardPrint({
                 <div className="flex flex-wrap items-baseline gap-8">
                     <div className="flex items-baseline gap-2">
                         <span>عدد الدروس الملقنة النظرية:</span>
-                        <span className="inline-block min-w-[32px] border-b border-slate-950 text-center font-black px-1">
+                        <span className="inline-block min-w-[34px] border-b border-slate-950 text-center font-black px-1">
                             {formData.theoryHours ?? 20}
                         </span>
                     </div>
                     <div className="flex items-baseline gap-2">
                         <span>التطبيقية:</span>
-                        <span className="inline-block min-w-[32px] border-b border-slate-950 text-center font-black px-1">
+                        <span className="inline-block min-w-[34px] border-b border-slate-950 text-center font-black px-1">
                             {formData.practicalHours ?? 20}
                         </span>
                     </div>
@@ -299,21 +287,21 @@ export default function CandidateCardPrint({
 
                 <div className="flex items-baseline gap-2">
                     <span className="shrink-0">تاريخ الامتحان الاول:</span>
-                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                         {formatDateSlash(effectiveExam1)}
                     </span>
                 </div>
 
                 <div className="flex items-baseline gap-2">
                     <span className="shrink-0">تاريخ الامتحان الثاني:(في حالة الرسوب):</span>
-                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px]">
+                    <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px]">
                         {formatDateSlash(formData.exam2Date)}
                     </span>
                 </div>
 
                 <div className="flex items-baseline gap-2">
                     <span className="shrink-0">بواسطة السيارة تحت رقم:</span>
-                    <div className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[19px] flex items-baseline gap-3">
+                    <div className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-2 min-h-[21px] flex items-baseline gap-3">
                         {customVehicle ? (
                             <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{customVehicle}</span>
                         ) : (
@@ -334,19 +322,19 @@ export default function CandidateCardPrint({
                     <div className="flex flex-wrap items-baseline gap-3 sm:gap-5">
                         <div className="flex items-baseline gap-1.5 flex-1 min-w-[120px]">
                             <span className="shrink-0">رقم:</span>
-                            <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-1 min-h-[19px]">
+                            <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-1 min-h-[21px]">
                                 {formData.extensionPermitNumber || ''}
                             </span>
                         </div>
                         <div className="flex items-baseline gap-1.5 flex-1 min-w-[130px]">
                             <span className="shrink-0">بتاريخ:</span>
-                            <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-1 min-h-[19px]">
+                            <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-1 min-h-[21px]">
                                 {formatDateSlash(formData.extensionPermitDate)}
                             </span>
                         </div>
                         <div className="flex items-baseline gap-1.5 w-32">
                             <span className="shrink-0">الصنف:</span>
-                            <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-1 text-center min-h-[19px]">
+                            <span className="flex-1 font-black text-slate-950 border-b border-dotted border-slate-900 px-1 text-center min-h-[21px]">
                                 {formData.extensionPermitCategory ? `(${formData.extensionPermitCategory})` : ''}
                             </span>
                         </div>
@@ -357,10 +345,10 @@ export default function CandidateCardPrint({
             {/* الإمضاءات */}
             <div className="signatures-box grid grid-cols-2 gap-4 pt-1">
                 <div className="border-[1.75px] border-slate-950 h-24 sm:h-28 p-2 flex flex-col items-center justify-start bg-white">
-                    <span className="text-xs sm:text-[13px] font-black">امضاء وطابع المؤسسة</span>
+                    <span className="text-[14.5px] sm:text-[15px] font-black">امضاء وطابع المؤسسة</span>
                 </div>
                 <div className="border-[1.75px] border-slate-950 h-24 sm:h-28 p-2 flex flex-col items-center justify-start bg-white">
-                    <span className="text-xs sm:text-[13px] font-black">امضاء المرشح</span>
+                    <span className="text-[14.5px] sm:text-[15px] font-black">امضاء المرشح</span>
                 </div>
             </div>
         </div>

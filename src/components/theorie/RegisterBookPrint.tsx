@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, X, Trash2, Check } from 'lucide-react';
+import { Printer, X, Trash2, Check, RotateCcw } from 'lucide-react';
 import { FormData as TheoryFormData } from './TheorieForm';
+import { ExamResult } from '@/types/dashboard';
 
 interface RegisterBookPrintProps {
     isOpen: boolean;
@@ -12,9 +13,17 @@ interface RegisterBookPrintProps {
     onClearCurrentCandidate?: () => void;
     agenceId?: string;
     onConfirmedCountChange?: (count: number) => void;
+    students?: any[];
+    examResults?: Partial<ExamResult>[];
+    reportDate?: Date;
 }
 
 const MAX_ROWS_PER_PAGE = 5;
+
+const MONTH_NAMES_AR = [
+    'يناير', 'فبراير', 'مارس', 'أبريل', 'ماي', 'يونيو',
+    'يوليوز', 'غشت', 'شتنبر', 'أكتوبر', 'نوفمبر', 'دجنبر',
+];
 
 const formatDateSlash = (val?: string | null) => {
     if (!val) return '';
@@ -24,6 +33,160 @@ const formatDateSlash = (val?: string | null) => {
         return `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
     return clean;
+};
+
+const parseYearMonth = (rawDate?: string | null): { year: number; month: number } | null => {
+    if (!rawDate) return null;
+    const clean = String(rawDate).split('T')[0].trim();
+    const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (isoMatch) {
+        return {
+            year: Number(isoMatch[1]),
+            month: Number(isoMatch[2]) - 1,
+        };
+    }
+    const parsed = new Date(rawDate);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return {
+        year: parsed.getFullYear(),
+        month: parsed.getMonth(),
+    };
+};
+
+const getPassedSessionInfo = (
+    student: any,
+    result?: Partial<ExamResult>,
+    reportDate?: Date
+): { isPassed: boolean; sessionLabel: string; passedDate: string } => {
+    if (!result) {
+        return { isPassed: false, sessionLabel: '', passedDate: '' };
+    }
+
+    const passT1 = result.theory_result === 'admis';
+    const failT1 = result.theory_result === 'echoue';
+    const passT2 = result.theory_result_2 === 'admis';
+    const passP1 = result.practical_result === 'admis';
+    const failP1 = result.practical_result === 'echoue';
+    const passP2 = result.practical_result_2 === 'admis';
+
+    const isAdmis =
+        (passT1 && passP1) ||
+        (failT1 && passT2 && passP1) ||
+        (passT1 && failP1 && passP2);
+
+    if (!isAdmis) {
+        return { isPassed: false, sessionLabel: '', passedDate: '' };
+    }
+
+    const refDate = reportDate || new Date();
+    const monthLabel = `${MONTH_NAMES_AR[refDate.getMonth()]} ${refDate.getFullYear()}`;
+    const fallbackDate = refDate.toISOString().split('T')[0];
+
+    const isFirstSessionPass = (passT1 && passP1) || (failT1 && passT2 && passP1);
+    const sessionLabel = isFirstSessionPass
+        ? `الامتحان الأول - ${monthLabel}`
+        : `الامتحان الثاني - ${monthLabel}`;
+
+    const examFallbackDate = isFirstSessionPass
+        ? ((result as any).exam_date || student?.exam_date || student?.examDate || student?.exam1Date || fallbackDate)
+        : ((result as any).exam2_date || (student as any)?.exam2_date || student?.exam2Date || (result as any).exam_date || student?.exam_date || student?.examDate || fallbackDate);
+
+    // تاريخ تعمير/تحديث النتيجة أولاً، ثم تاريخ الامتحان/الشهر كبديل احتياطي
+    const filledResultDate =
+        (result as any).updated_at ||
+        (result as any).created_at ||
+        examFallbackDate;
+
+    const passedDate = String(filledResultDate || fallbackDate).split('T')[0] || fallbackDate;
+
+    return { isPassed: true, sessionLabel, passedDate };
+};
+
+const normalizeCandidateFromStudent = (
+    student: any,
+    result?: Partial<ExamResult>,
+    reportDate?: Date
+): TheoryFormData => {
+    const passedInfo = getPassedSessionInfo(student, result, reportDate);
+    const card =
+        student?.candidate_card && typeof student.candidate_card === 'object'
+            ? student.candidate_card
+            : {};
+
+    const declRef = String(
+        student.declaration_number ||
+        student.declarationNumber ||
+        card.declarationNumber ||
+        student.contract_ref ||
+        student.contractRef ||
+        card.contractRef ||
+        student.training_certificate_number ||
+        student.trainingCertificateNumber ||
+        card.trainingCertificateNumber ||
+        ''
+    ).trim();
+
+    const webRef = String(
+        student.web_reference ||
+        student.webReference ||
+        card.webReference ||
+        student.national_register_number ||
+        student.nationalRegisterNumber ||
+        card.nationalRegisterNumber ||
+        student.dossier_number ||
+        student.dossierNumber ||
+        card.dossierNumber ||
+        ''
+    ).trim();
+
+    return {
+        id: student.id,
+        firstName: student.first_name || student.firstName || '',
+        lastName: student.last_name || student.lastName || '',
+        totalPrice: student.total_price ?? student.totalPrice ?? 0,
+        pratiqueNote: student.pratique_note || student.pratiqueNote || '',
+        registrationDate: student.registration_date || student.registrationDate || '',
+        examDate: student.exam_date || student.examDate || null,
+        exam2Date: student.exam2_date || student.exam2Date || card.exam2Date || '',
+        t1: student.tranche_1 ?? student.t1 ?? 0,
+        t2: student.tranche_2 ?? student.t2 ?? 0,
+        t3: student.tranche_3 ?? student.t3 ?? 0,
+        t4: student.tranche_4 ?? student.t4 ?? 0,
+        t5: student.tranche_5 ?? student.t5 ?? 0,
+        t6: student.tranche_6 ?? student.t6 ?? 0,
+        t1_timbre: student.t1_timbre_amount ?? student.t1_timbre ?? 0,
+        t2_timbre: student.t2_timbre_amount ?? student.t2_timbre ?? 0,
+        t3_timbre: student.t3_timbre_amount ?? student.t3_timbre ?? 0,
+        t4_timbre: student.t4_timbre_amount ?? student.t4_timbre ?? 0,
+        t5_timbre: student.t5_timbre_amount ?? student.t5_timbre ?? 0,
+        t6_timbre: student.t6_timbre_amount ?? student.t6_timbre ?? 0,
+        t1_medical: student.t1_medical_paid ?? student.t1_medical ?? '',
+        t2_medical: student.t2_medical_paid ?? student.t2_medical ?? '',
+        t3_medical: student.t3_medical_paid ?? student.t3_medical ?? '',
+        t4_medical: student.t4_medical_paid ?? student.t4_medical ?? '',
+        t5_medical: student.t5_medical_paid ?? student.t5_medical ?? '',
+        t6_medical: student.t6_medical_paid ?? student.t6_medical ?? '',
+        licenseType: student.license_type || student.licenseType || 'B',
+        birthDate: card.birthDate || student.birth_date || student.birthDate || '',
+        birthPlace: card.birthPlace || student.birth_place || student.birthPlace || '',
+        cin: card.cin || student.cin || '',
+        theoryHours: card.theoryHours ?? student.theory_hours ?? student.theoryHours ?? 20,
+        practicalHours: card.practicalHours ?? student.practical_hours ?? student.practicalHours ?? 20,
+        trainingEndDate: card.trainingEndDate || student.training_end_date || student.trainingEndDate || '',
+        nationalRegisterNumber: webRef,
+        webReference: webRef,
+        dossierNumber: webRef,
+        contractRef: declRef,
+        declarationNumber: declRef,
+        trainingCertificateNumber: declRef,
+        extensionPermitNumber:
+            card.extensionPermitNumber ||
+            student.extension_permit_number ||
+            student.extensionPermitNumber ||
+            '',
+        sessionPassed: passedInfo.sessionLabel,
+        sessionPassedDate: passedInfo.passedDate,
+    };
 };
 
 const getCandidateKey = (item?: TheoryFormData | null) => {
@@ -36,13 +199,16 @@ const getCandidateKey = (item?: TheoryFormData | null) => {
     return `info:${cin}|${fullName}|${item.registrationDate || ''}`;
 };
 
-const hasCandidateData = (item?: TheoryFormData | null) => {
+const isItemInSelectedMonth = (
+    item: TheoryFormData | null | undefined,
+    targetYear: number,
+    targetMonth: number
+) => {
     if (!item) return false;
-    return Boolean(
-        (item.firstName || '').trim() ||
-        (item.lastName || '').trim() ||
-        (item.cin || '').trim()
-    );
+    const rawDate = item.sessionPassedDate;
+    const ym = parseYearMonth(rawDate);
+    if (!ym) return false;
+    return ym.year === targetYear && ym.month === targetMonth;
 };
 
 const readStoredCandidates = (key: string): TheoryFormData[] => {
@@ -67,15 +233,37 @@ export default function RegisterBookPrint({
     onClearCurrentCandidate,
     agenceId = 'default',
     onConfirmedCountChange,
+    students = [],
+    examResults = [],
+    reportDate,
 }: RegisterBookPrintProps) {
     const safeAgenceId = agenceId && String(agenceId).trim() !== '' ? String(agenceId) : 'default';
     const storageKey = `register_book_confirmed_${safeAgenceId}`;
+    const printedStorageKey = `register_book_printed_${safeAgenceId}`;
+    const lastPrintedBatchKey = `register_book_last_batch_${safeAgenceId}`;
 
     const [mounted, setMounted] = useState(false);
     const [confirmedList, setConfirmedList] = useState<TheoryFormData[]>(() =>
         readStoredCandidates(storageKey)
     );
+    const [dismissedAutoKeys, setDismissedAutoKeys] = useState<string[]>(() => {
+        if (typeof window === 'undefined') return [];
+        try {
+            const raw = window.localStorage.getItem(printedStorageKey);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    });
+    const [lastPrintedBatch, setLastPrintedBatch] = useState<TheoryFormData[]>(() =>
+        readStoredCandidates(lastPrintedBatchKey)
+    );
     const hydratedKeyRef = useRef<string | null>(null);
+
+    const refDate = reportDate || new Date();
+    const targetYear = refDate.getFullYear();
+    const targetMonth = refDate.getMonth();
 
     useEffect(() => {
         setMounted(true);
@@ -85,9 +273,17 @@ export default function RegisterBookPrint({
         if (typeof window === 'undefined') return;
         const loaded = readStoredCandidates(storageKey);
         setConfirmedList(loaded);
+        setLastPrintedBatch(readStoredCandidates(lastPrintedBatchKey));
+        try {
+            const rawPrinted = window.localStorage.getItem(printedStorageKey);
+            const parsedPrinted = rawPrinted ? JSON.parse(rawPrinted) : [];
+            setDismissedAutoKeys(Array.isArray(parsedPrinted) ? parsedPrinted : []);
+        } catch {
+            setDismissedAutoKeys([]);
+        }
         hydratedKeyRef.current = storageKey;
         onConfirmedCountChange?.(loaded.length);
-    }, [storageKey, onConfirmedCountChange]);
+    }, [storageKey, printedStorageKey, lastPrintedBatchKey, onConfirmedCountChange]);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -100,17 +296,116 @@ export default function RegisterBookPrint({
         onConfirmedCountChange?.(confirmedList.length);
     }, [confirmedList, storageKey, onConfirmedCountChange]);
 
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        if (hydratedKeyRef.current !== storageKey) return;
+        try {
+            window.localStorage.setItem(printedStorageKey, JSON.stringify(dismissedAutoKeys));
+        } catch (err) {
+            console.error('Error saving printed register book keys:', err);
+        }
+    }, [dismissedAutoKeys, printedStorageKey, storageKey]);
+
+    // استخراج الناجحين فقط من الشهر المختار حسب تاريخ تعمير/تحديث النتيجة
+    const { autoPassedCandidates, allPassedMonthKeys } = useMemo(() => {
+        const monthPassedSet = new Set<string>();
+        if (!Array.isArray(students) || students.length === 0) {
+            return { autoPassedCandidates: [] as TheoryFormData[], allPassedMonthKeys: monthPassedSet };
+        }
+
+        const resultsSource =
+            Array.isArray(examResults) && examResults.length > 0
+                ? examResults
+                : (typeof window !== 'undefined' && Array.isArray((window as any).examResults)
+                    ? (window as any).examResults
+                    : []);
+
+        const list: TheoryFormData[] = [];
+        for (const student of students) {
+            const fullName = `${student.first_name || student.firstName || ''} ${student.last_name || student.lastName || ''}`
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+
+            const matchedResult = resultsSource.find((r: any) => {
+                const sameId = student.id && r.student_id && String(r.student_id) === String(student.id);
+                const rName = String(r.student_name || r.studentName || '')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .toLowerCase();
+                return sameId || (fullName && rName === fullName);
+            });
+
+            const passedInfo = getPassedSessionInfo(student, matchedResult, refDate);
+            if (!passedInfo.isPassed) continue;
+
+            const ym = parseYearMonth(passedInfo.passedDate);
+            if (!ym || ym.year !== targetYear || ym.month !== targetMonth) {
+                continue;
+            }
+
+            const candidate = normalizeCandidateFromStudent(student, matchedResult, refDate);
+            const key = getCandidateKey(candidate);
+            monthPassedSet.add(key);
+
+            if (!dismissedAutoKeys.includes(key)) {
+                list.push(candidate);
+            }
+        }
+
+        return {
+            autoPassedCandidates: list.slice(0, MAX_ROWS_PER_PAGE),
+            allPassedMonthKeys: monthPassedSet,
+        };
+    }, [students, examResults, refDate, targetYear, targetMonth, dismissedAutoKeys]);
+
+    // عرض الناجحين فقط والذين تاريخ تعمير/تحديث نجاحهم في الشهر المختار
+    const mergedActiveList = useMemo(() => {
+        const result: Array<{ item: TheoryFormData; isConfirmed: boolean; confirmedIdx: number | null }> = [];
+        const seen = new Set<string>();
+
+        for (const autoItem of autoPassedCandidates) {
+            if (result.length >= MAX_ROWS_PER_PAGE) break;
+            const k = getCandidateKey(autoItem);
+            if (!seen.has(k) && !dismissedAutoKeys.includes(k)) {
+                seen.add(k);
+                result.push({ item: autoItem, isConfirmed: true, confirmedIdx: null });
+            }
+        }
+
+        confirmedList.forEach((confItem, idx) => {
+            if (result.length >= MAX_ROWS_PER_PAGE) return;
+            const k = getCandidateKey(confItem);
+            if (
+                !seen.has(k) &&
+                !dismissedAutoKeys.includes(k) &&
+                (allPassedMonthKeys.has(k) || isItemInSelectedMonth(confItem, targetYear, targetMonth))
+            ) {
+                seen.add(k);
+                result.push({ item: confItem, isConfirmed: true, confirmedIdx: idx });
+            }
+        });
+
+        return result;
+    }, [autoPassedCandidates, confirmedList, dismissedAutoKeys, allPassedMonthKeys, targetYear, targetMonth]);
+
     if (!isOpen) return null;
 
     const currentKey = getCandidateKey(currentCandidate);
-    const isCurrentAlreadyConfirmed = hasCandidateData(currentCandidate)
-        ? confirmedList.some((c) => getCandidateKey(c) === currentKey)
+    const isCurrentValidMonthPassed = Boolean(
+        currentCandidate &&
+        (allPassedMonthKeys.has(currentKey) || isItemInSelectedMonth(currentCandidate, targetYear, targetMonth)) &&
+        !dismissedAutoKeys.includes(currentKey)
+    );
+
+    const isCurrentAlreadyPresent = isCurrentValidMonthPassed
+        ? mergedActiveList.some((entry) => getCandidateKey(entry.item) === currentKey)
         : false;
 
     const previewCandidate =
-        hasCandidateData(currentCandidate) &&
-        !isCurrentAlreadyConfirmed &&
-        confirmedList.length < MAX_ROWS_PER_PAGE
+        isCurrentValidMonthPassed &&
+        !isCurrentAlreadyPresent &&
+        mergedActiveList.length < MAX_ROWS_PER_PAGE
             ? currentCandidate!
             : null;
 
@@ -119,10 +414,10 @@ export default function RegisterBookPrint({
         isConfirmed: boolean;
         confirmedIdx: number | null;
     }> = Array.from({ length: MAX_ROWS_PER_PAGE }, (_, idx) => {
-        if (idx < confirmedList.length) {
-            return { item: confirmedList[idx], isConfirmed: true, confirmedIdx: idx };
+        if (idx < mergedActiveList.length) {
+            return mergedActiveList[idx];
         }
-        if (idx === confirmedList.length && previewCandidate) {
+        if (idx === mergedActiveList.length && previewCandidate) {
             return { item: previewCandidate, isConfirmed: false, confirmedIdx: null };
         }
         return { item: null, isConfirmed: false, confirmedIdx: null };
@@ -144,8 +439,52 @@ export default function RegisterBookPrint({
         });
     };
 
+    const handleRestorePreviousBatch = () => {
+        const storedBatch =
+            lastPrintedBatch.length > 0
+                ? lastPrintedBatch
+                : readStoredCandidates(lastPrintedBatchKey);
+
+        if (!Array.isArray(storedBatch) || storedBatch.length === 0) {
+            if (typeof window !== 'undefined') {
+                window.alert('لا توجد دفعة سابقة محفوظة بعد (تُحفظ تلقائياً عند طباعة 5/5).');
+            }
+            return;
+        }
+
+        const batchKeys = storedBatch.map((entry) => getCandidateKey(entry)).filter(Boolean);
+        const restoredSlice = storedBatch.slice(0, MAX_ROWS_PER_PAGE);
+
+        setDismissedAutoKeys((prev) => prev.filter((k) => !batchKeys.includes(k)));
+        setConfirmedList(restoredSlice);
+
+        try {
+            window.localStorage.setItem(storageKey, JSON.stringify(restoredSlice));
+        } catch (err) {
+            console.error('Error restoring previous printed batch:', err);
+        }
+        onConfirmedCountChange?.(restoredSlice.length);
+    };
+
     const handlePrint = () => {
+        const shouldResetAfterPrint = mergedActiveList.length >= MAX_ROWS_PER_PAGE;
+        const printedBatchItems = mergedActiveList.map((entry) => ({ ...entry.item })).slice(0, MAX_ROWS_PER_PAGE);
+        const keysToArchive = printedBatchItems.map((entry) => getCandidateKey(entry)).filter(Boolean);
+
         window.print();
+
+        if (shouldResetAfterPrint) {
+            setLastPrintedBatch(printedBatchItems);
+            setDismissedAutoKeys((prev) => Array.from(new Set([...prev, ...keysToArchive])));
+            setConfirmedList([]);
+            try {
+                window.localStorage.setItem(lastPrintedBatchKey, JSON.stringify(printedBatchItems));
+                window.localStorage.removeItem(storageKey);
+            } catch (err) {
+                console.error('Error resetting register book after printing 5/5:', err);
+            }
+            onConfirmedCountChange?.(0);
+        }
     };
 
     const handleClearSlot = (slot: {
@@ -154,6 +493,11 @@ export default function RegisterBookPrint({
         confirmedIdx: number | null;
     }) => {
         if (!slot.item) return;
+
+        const key = getCandidateKey(slot.item);
+        if (autoPassedCandidates.some((a) => getCandidateKey(a) === key)) {
+            setDismissedAutoKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+        }
 
         if (slot.isConfirmed && slot.confirmedIdx !== null) {
             setConfirmedList((prev) => {
@@ -181,6 +525,11 @@ export default function RegisterBookPrint({
             : '';
         const category = item?.licenseType || 'B';
         const hours = item?.theoryHours ?? 20;
+
+        const unifiedNationalReg =
+            item?.nationalRegisterNumber || item?.webReference || item?.dossierNumber || '';
+        const unifiedContractRef =
+            item?.contractRef || item?.declarationNumber || item?.trainingCertificateNumber || '';
 
         return (
             <div
@@ -237,7 +586,7 @@ export default function RegisterBookPrint({
                         <div className="col-span-5 flex items-baseline gap-1.5">
                             <span className="shrink-0">رقم التسجيل الوطني:</span>
                             <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">
-                                {item?.nationalRegisterNumber || ''}
+                                {unifiedNationalReg}
                             </span>
                         </div>
                         <div className="col-span-3 flex items-baseline gap-1">
@@ -258,7 +607,7 @@ export default function RegisterBookPrint({
                         <div className="col-span-6 flex items-baseline gap-1.5">
                             <span className="shrink-0">رقم وتاريخ عقد التكوين:</span>
                             <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">
-                                {item?.contractRef || ''}
+                                {unifiedContractRef}
                             </span>
                         </div>
                         <div className="col-span-6 flex items-baseline gap-1.5">
@@ -319,11 +668,20 @@ export default function RegisterBookPrint({
                     <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <span className="text-xs sm:text-sm font-black text-slate-800">
-                                سجل المؤسسة — A4 ({confirmedList.length}/{MAX_ROWS_PER_PAGE})
+                                سجل المؤسسة ({MONTH_NAMES_AR[targetMonth]} {targetYear}) — A4 ({mergedActiveList.length}/{MAX_ROWS_PER_PAGE})
                             </span>
                         </div>
 
                         <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleRestorePreviousBatch}
+                                className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+                                title="استرجاع آخر دفعة مطبوعة قبل التصفير"
+                            >
+                                <RotateCcw size={14} />
+                                <span>استرجاع السابقة</span>
+                            </button>
                             <button
                                 type="button"
                                 onClick={handleConfirmCandidate}
