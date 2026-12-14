@@ -3,7 +3,7 @@ import { useState } from 'react';
 import {
     User, CheckCircle2, Save,
     GraduationCap, Car, LockIcon,
-    AlertCircle, Trash2
+    AlertCircle, Trash2, Calendar
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
@@ -18,9 +18,9 @@ interface Props {
 }
 
 export default function HamzaResults({ students, examResults, updateResult, selectedAgency }: Props) {
-    const [localChanges, setLocalChanges] = useState<Record<string, Partial<ExamResult>>>({});
+    const [localChanges, setLocalChanges] = useState<Record<string, Partial<ExamResult> & { success_date?: string }>>({});
     const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
-    const [loading, setLoading] = useState<string | null>(null); // كايشد الـ ID ديال التلميذ اللي كيتحفظ أو كيتحذف دابا
+    const [loading, setLoading] = useState<string | null>(null);
 
     const handleLocalUpdate = (studentId: string, field: string, value: any) => {
         setLocalChanges((prev) => ({
@@ -63,41 +63,35 @@ export default function HamzaResults({ students, examResults, updateResult, sele
             {students
                 .filter(student =>
                     !hiddenIds[student.id] &&
-                    // ✅ الشرط 1: يكون عندو تاريخ امتحان مبرمج
                     (student.exam_date && student.exam_date.trim() !== '') &&
-                    // ✅ الشرط 2: يكون تابع لهاد الوكالة
                     (student.agence_id === selectedAgency?.id)
                 )
                 .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime())
                 .map((student) => {
                     const name = `${student.first_name} ${student.last_name}`;
-                    const dbRecord = examResults.find(r => r.student_id === student.id) || {} as Partial<ExamResult>;
-                    const currentChanges = localChanges[student.id] || {} as Partial<ExamResult>;
+                    const dbRecord = (examResults.find(r => r.student_id === student.id) || {}) as Partial<ExamResult> & { success_date?: string };
+                    const currentChanges = localChanges[student.id] || {};
                     const record = { ...dbRecord, ...currentChanges };
 
-                    // 🛡️ حساب قوانين الإقصاء والمرور بـ أمان
                     const isTheory1Passed = record.theory_result === 'admis';
                     const isTheory1Failed = record.theory_result === 'echoue';
                     const isTheory2Passed = record.theory_result_2 === 'admis';
                     const isTheory2Failed = record.theory_result_2 === 'echoue';
 
-                    // 1. واش مقصي نهائياً فـ النظري؟ (سقط فـ 1 و 2)
                     const isEliminatedTheory = isTheory1Failed && isTheory2Failed;
-
-                    // 2. واش استهلك حق الخطأ فـ النظري؟ (سقط فـ 1 ونجح فـ 2)
                     const usedLifeInTheory = isTheory1Failed && isTheory2Passed;
-
-                    // 3. واش مقصي نهائياً فـ التطبيقي؟ (نجح فـ النظري بـ صعوبة وسقط فـ التطبيقي 2)
                     const isEliminatedPractical = usedLifeInTheory && record.practical_result_2 === 'echoue';
-
-                    // الوضعية النهائية (راسب نهائياً)
                     const isTotalFailure = isEliminatedTheory || isEliminatedPractical;
 
                     const isTheoryPassed = isTheory1Passed || isTheory2Passed;
                     const isPracticalPassed = record.practical_result === 'admis' || record.practical_result_2 === 'admis';
                     const isWinner = isTheoryPassed && isPracticalPassed;
 
-                    const isLocked = (field: string) => !!dbRecord[field];
+                    const isLocked = (field: string) => !!(dbRecord as any)[field];
+
+                    const successDateValue = record.success_date
+                        ? String(record.success_date).split('T')[0]
+                        : '';
 
                     return (
                         <div key={student.id}
@@ -111,12 +105,9 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                         <User size={18} />
                                     </div>
                                     <div className="flex flex-col text-right">
-                                        {/* 👤 الاسم الكامل للمترشح */}
                                         <span className="text-base font-black text-slate-800 tracking-tight uppercase leading-none mb-1">
                                             {name}
                                         </span>
-
-                                        {/* 📅 تاريخ الامتحان (المسمار الجديد) */}
                                         <div className="flex items-center gap-1.5 opacity-60">
                                             <span className="text-[10px] font-bold italic text-slate-500">
                                                 موعد الامتحان: {student.exam_date}
@@ -162,9 +153,9 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                                 <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 0{i + 1}</span>
                                                 <div className="flex gap-2">
                                                     <button onClick={() => handleLocalUpdate(student.id, field, 'admis')} disabled={isLocked(field) || (i === 1 && record.theory_result !== 'echoue') || (i === 1 && isLocked('theory_result_2'))}
-                                                        className={`flex-1 h-12 rounded-2xl text-[11px] font-black transition-all border-2 ${record[field] === 'admis' ? 'bg-[#1dbf73] border-[#1dbf73] text-white' : 'bg-white border-slate-100 text-slate-300'}`}>ناجح</button>
+                                                        className={`flex-1 h-12 rounded-2xl text-[11px] font-black transition-all border-2 ${record[field as keyof typeof record] === 'admis' ? 'bg-[#1dbf73] border-[#1dbf73] text-white' : 'bg-white border-slate-100 text-slate-300'}`}>ناجح</button>
                                                     <button onClick={() => handleLocalUpdate(student.id, field, 'echoue')} disabled={isLocked(field) || (i === 1 && record.theory_result !== 'echoue') || (i === 1 && isLocked('theory_result_2'))}
-                                                        className={`flex-1 h-12 rounded-2xl text-[11px] font-black transition-all border-2 ${record[field] === 'echoue' ? 'bg-[#ef4444] border-[#ef4444] text-white' : 'bg-white border-slate-100 text-slate-300'}`}>راسب</button>
+                                                        className={`flex-1 h-12 rounded-2xl text-[11px] font-black transition-all border-2 ${record[field as keyof typeof record] === 'echoue' ? 'bg-[#ef4444] border-[#ef4444] text-white' : 'bg-white border-slate-100 text-slate-300'}`}>راسب</button>
                                                 </div>
                                             </div>
                                         ))}
@@ -190,7 +181,6 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                                     <span className="text-[11px] text-slate-700 font-black uppercase tracking-wider">الامتحان التطبيقي</span>
                                                 </div>
                                                 <div className="grid grid-cols-2 gap-6">
-                                                    {/* الدورة 01 تطبيقي (متاحة فقط إذا نجح فـ النظري 1 مباشرة) */}
                                                     <div className={`space-y-3 ${usedLifeInTheory ? 'opacity-30' : ''}`}>
                                                         <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 01</span>
                                                         <div className="flex gap-2">
@@ -204,7 +194,6 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                                         )}
                                                     </div>
 
-                                                    {/* الدورة 02 تطبيقي (تفتح إذا سقط فـ التطبيقي 1 OR إذا نجح فـ النظري 2) */}
                                                     <div className={`space-y-3 ${(!usedLifeInTheory && record.practical_result !== 'echoue') ? 'opacity-30' : ''}`}>
                                                         <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 02</span>
                                                         <div className="flex gap-2">
@@ -219,6 +208,23 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                                     </div>
                                                 </div>
                                             </div>
+
+                                            {/* ── 📅 SECTION 03: MANUAL SUCCESS DATE (تظهر عند النجاح النهائي) ── */}
+                                            {isWinner && (
+                                                <div className="p-4 bg-emerald-50/80 border-2 border-emerald-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                    <div className="flex items-center gap-2 text-emerald-800">
+                                                        <Calendar size={16} className="text-emerald-600 shrink-0" />
+                                                        <span className="text-xs font-black">تاريخ النجاح (يُعتمد في السجلات):</span>
+                                                    </div>
+                                                    <input
+                                                        type="date"
+                                                        value={successDateValue}
+                                                        onChange={(e) => handleLocalUpdate(student.id, 'success_date', e.target.value)}
+                                                        className="h-11 px-4 rounded-xl border border-emerald-300 bg-white text-slate-900 font-black text-sm outline-none focus:border-emerald-600 text-center"
+                                                        style={{ direction: 'ltr' }}
+                                                    />
+                                                </div>
+                                            )}
                                         </motion.div>
                                     )}
                                 </AnimatePresence>

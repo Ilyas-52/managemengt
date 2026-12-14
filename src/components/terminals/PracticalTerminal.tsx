@@ -344,6 +344,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             setLoading(false);
         }
     };
+
     const handleSmartReset = async () => {
         if (confirm("هل انت متأكد!؟ سيتم حذف البرنامج نهائياً من قاعدة البيانات")) {
             setLoading(true);
@@ -508,9 +509,11 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
     const updateResult = async (studentId: string, studentName: string, field: string, value: any) => {
         setLoading(true);
         try {
+            const cleanName = String(studentName || '').replace(/\s+/g, ' ').trim();
+
             let dataToSave: any = {
                 student_id: studentId,
-                student_name: studentName,
+                student_name: cleanName || studentName,
                 agence_id: agenceId,
                 staff_name: instructorName,
                 updated_at: new Date().toISOString()
@@ -523,11 +526,63 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 dataToSave[field] = value;
             }
 
-            const { error: upsertError } = await supabase
-                .from('exam_results')
-                .upsert(dataToSave, { onConflict: 'student_id' });
+            // نبحث مباشرة فـ قاعدة البيانات على السطر الموجود لتفادي تعارض unique constraint
+            let existingRow: any = examResults.find((r: any) => {
+                const sameId = studentId && r?.student_id && String(r.student_id) === String(studentId);
+                const sameName =
+                    cleanName &&
+                    String(r?.student_name || '').replace(/\s+/g, ' ').trim().toLowerCase() === cleanName.toLowerCase();
+                return sameId || sameName;
+            });
 
-            if (upsertError) throw upsertError;
+            if (!existingRow && cleanName) {
+                const { data: dbRows } = await supabase
+                    .from('exam_results')
+                    .select('*')
+                    .eq('agence_id', agenceId)
+                    .ilike('student_name', cleanName)
+                    .limit(1);
+
+                if (Array.isArray(dbRows) && dbRows.length > 0) {
+                    existingRow = dbRows[0];
+                }
+            }
+
+            if (!existingRow && cleanName) {
+                const { data: anyAgencyRows } = await supabase
+                    .from('exam_results')
+                    .select('*')
+                    .ilike('student_name', cleanName)
+                    .limit(1);
+
+                if (Array.isArray(anyAgencyRows) && anyAgencyRows.length > 0) {
+                    existingRow = anyAgencyRows[0];
+                }
+            }
+
+            if (existingRow?.id) {
+                const { error: updateErr } = await supabase
+                    .from('exam_results')
+                    .update(dataToSave)
+                    .eq('id', existingRow.id);
+                if (updateErr) throw updateErr;
+            } else {
+                const { error: insertErr } = await supabase
+                    .from('exam_results')
+                    .insert([dataToSave]);
+
+                if (insertErr) {
+                    if (insertErr.code === '23505' && cleanName) {
+                        const { error: fallbackUpdateErr } = await supabase
+                            .from('exam_results')
+                            .update(dataToSave)
+                            .ilike('student_name', cleanName);
+                        if (fallbackUpdateErr) throw fallbackUpdateErr;
+                    } else {
+                        throw insertErr;
+                    }
+                }
+            }
 
             if (field === 'bulk_update') {
                 const notifs = [];

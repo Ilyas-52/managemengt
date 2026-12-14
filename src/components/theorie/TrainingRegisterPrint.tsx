@@ -173,9 +173,8 @@ const readStoredBatch = (key: string): TheoryFormData[] => {
 };
 
 const getPassedSessionInfo = (
-    student: any,
-    result?: Partial<ExamResult>,
-    reportDate?: Date
+    _student: any,
+    result?: Partial<ExamResult>
 ): { isPassed: boolean; sessionLabel: string; passedDate: string } => {
     if (!result) {
         return { isPassed: false, sessionLabel: '', passedDate: '' };
@@ -197,26 +196,29 @@ const getPassedSessionInfo = (
         return { isPassed: false, sessionLabel: '', passedDate: '' };
     }
 
-    const refDate = reportDate || new Date();
-    const monthLabel = `${MONTH_NAMES_AR[refDate.getMonth()]} ${refDate.getFullYear()}`;
-    const fallbackDate = refDate.toISOString().split('T')[0];
+    const theorySession = passT1
+        ? 'الدورة 01'
+        : passT2
+            ? 'الدورة 02'
+            : '';
 
-    const isFirstSessionPass = (passT1 && passP1) || (failT1 && passT2 && passP1);
-    const sessionLabel = isFirstSessionPass
-        ? `الامتحان الأول - ${monthLabel}`
-        : `الامتحان الثاني - ${monthLabel}`;
+    const practicalSession = passP1
+        ? 'الدورة 01'
+        : passP2
+            ? 'الدورة 02'
+            : '';
 
-    const examFallbackDate = isFirstSessionPass
-        ? ((result as any).exam_date || student?.exam_date || student?.examDate || student?.exam1Date || fallbackDate)
-        : ((result as any).exam2_date || (student as any)?.exam2_date || student?.exam2Date || (result as any).exam_date || student?.exam_date || student?.examDate || fallbackDate);
+    let sessionLabel = '';
+    if (theorySession && practicalSession) {
+        sessionLabel = theorySession === practicalSession
+            ? theorySession
+            : `النظري: ${theorySession} - التطبيقي: ${practicalSession}`;
+    } else {
+        sessionLabel = theorySession || practicalSession;
+    }
 
-    // تاريخ تعمير/تحديث النتيجة أولاً، ثم تاريخ الامتحان/الشهر كبديل احتياطي
-    const filledResultDate =
-        (result as any).updated_at ||
-        (result as any).created_at ||
-        examFallbackDate;
-
-    const passedDate = String(filledResultDate || fallbackDate).split('T')[0] || fallbackDate;
+    const rawSuccessDate = (result as any).success_date;
+    const passedDate = rawSuccessDate ? String(rawSuccessDate).split('T')[0].trim() : '';
 
     return { isPassed: true, sessionLabel, passedDate };
 };
@@ -224,10 +226,9 @@ const getPassedSessionInfo = (
 const mapStudentToCandidate = (
     student: any,
     profile: RegisterAgencyProfile,
-    result?: Partial<ExamResult>,
-    reportDate?: Date
+    result?: Partial<ExamResult>
 ): TheoryFormData => {
-    const passedInfo = getPassedSessionInfo(student, result, reportDate);
+    const passedInfo = getPassedSessionInfo(student, result);
     const card =
         student?.candidate_card && typeof student.candidate_card === 'object'
             ? student.candidate_card
@@ -346,7 +347,7 @@ export default function TrainingRegisterPrint({
         setRestoredBatch([]);
     }, [printedStorageKey, lastPrintedBatchKey]);
 
-    // استخراج الناجحين فقط من الشهر المختار حسب تاريخ تعمير/تحديث النتيجة بنفس منطق السجل الآخر
+    // استخراج الناجحين فقط من الشهر المختار حسب تاريخ النجاح اليدوي وبنفس ترتيب قائمة التلامذ
     const { autoPassedFromDetailedResults, passedMonthKeys } = useMemo(() => {
         const monthKeysSet = new Set<string>();
         if (!Array.isArray(students) || students.length === 0) {
@@ -373,7 +374,7 @@ export default function TrainingRegisterPrint({
                     (fullName && r.student_name && String(r.student_name).replace(/\s+/g, ' ').trim().toLowerCase() === fullName)
             );
 
-            const passedInfo = getPassedSessionInfo(student, matchedResult, refDate);
+            const passedInfo = getPassedSessionInfo(student, matchedResult);
             if (!passedInfo.isPassed) continue;
 
             const ym = parseYearMonth(passedInfo.passedDate);
@@ -381,7 +382,7 @@ export default function TrainingRegisterPrint({
                 continue;
             }
 
-            const mapped = mapStudentToCandidate(student, profile, matchedResult, refDate);
+            const mapped = mapStudentToCandidate(student, profile, matchedResult);
             const key = getCandidateKey(mapped);
             monthKeysSet.add(key);
 
@@ -394,7 +395,7 @@ export default function TrainingRegisterPrint({
             autoPassedFromDetailedResults: passed.slice(0, MAX_ROWS_PER_PAGE),
             passedMonthKeys: monthKeysSet,
         };
-    }, [students, examResults, profile, refDate, targetYear, targetMonth, printedKeys]);
+    }, [students, examResults, profile, targetYear, targetMonth, printedKeys]);
 
     if (!isOpen) return null;
 

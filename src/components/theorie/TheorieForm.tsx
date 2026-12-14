@@ -358,6 +358,27 @@ export default function TheorieForm({
                             <label className="text-xs font-bold text-slate-500">رخصة السياقة (تمديد) - الصنف</label>
                             <input type="text" value={formData.extensionPermitCategory || ''} onChange={handleInputChange('extensionPermitCategory')} className="w-full h-12 px-3.5 border border-slate-200 rounded-xl focus:border-emerald-500 outline-none text-center font-bold text-slate-900 text-sm uppercase" />
                         </div>
+
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-xs font-bold text-slate-500">ناجح في الدورة</label>
+                            <input
+                                type="text"
+                                readOnly
+                                value={formData.sessionPassed || ''}
+                                className="w-full h-12 px-3.5 border border-slate-200 bg-slate-50 rounded-xl outline-none text-center font-bold text-slate-900 text-sm"
+                            />
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-xs font-bold text-slate-500">بتاريخ</label>
+                            <input
+                                type="date"
+                                readOnly
+                                value={formData.sessionPassedDate ? String(formData.sessionPassedDate).split('T')[0] : ''}
+                                className="w-full h-12 px-3.5 border border-slate-200 bg-slate-50 rounded-xl outline-none text-right font-bold text-slate-900 text-sm"
+                                style={{ direction: 'ltr' }}
+                            />
+                        </div>
                     </div>
                 </div>
 

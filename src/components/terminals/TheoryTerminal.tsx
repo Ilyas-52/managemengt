@@ -196,6 +196,33 @@ const resolveUnifiedWebRef = (source: any, card: any = {}) => {
   ).trim();
 };
 
+const extractPassedInfoFromExamResult = (res: any): { sessionPassed: string; sessionPassedDate: string } => {
+  if (!res || typeof res !== 'object') {
+    return { sessionPassed: '', sessionPassedDate: '' };
+  }
+
+  const passT1 = res.theory_result === 'admis';
+  const failT1 = res.theory_result === 'echoue';
+  const passT2 = res.theory_result_2 === 'admis';
+  const passP1 = res.practical_result === 'admis';
+  const failP1 = res.practical_result === 'echoue';
+  const passP2 = res.practical_result_2 === 'admis';
+
+  const isAdmis =
+    (passT1 && passP1) ||
+    (failT1 && passT2 && passP1) ||
+    (passT1 && failP1 && passP2);
+
+  if (!isAdmis) {
+    return { sessionPassed: '', sessionPassedDate: '' };
+  }
+
+  const sessionPassed = passT1 && passP1 ? 'الدورة 01' : 'الدورة 02';
+  const rawSuccessDate = res.success_date;
+  const sessionPassedDate = rawSuccessDate ? String(rawSuccessDate).split('T')[0].trim() : '';
+
+  return { sessionPassed, sessionPassedDate };
+};
 function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: string) {
   if (isTruckLicenseType(data.licenseType)) {
     return null;
@@ -859,6 +886,14 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       const declVal = resolveUnifiedDeclRef(s, card);
       const webRefVal = resolveUnifiedWebRef(s, card);
 
+      const fullName = `${s.first_name || ''} ${s.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+      const matchedResult = examResults.find((r: any) => {
+        const sameId = s.id && r.student_id && String(r.student_id) === String(s.id);
+        const rName = String(r.student_name || r.studentName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return sameId || (fullName && rName === fullName);
+      });
+      const passedInfo = extractPassedInfoFromExamResult(matchedResult);
+
       setFormData({
         id: s.id,
         firstName: s.first_name || '',
@@ -922,13 +957,13 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         extensionPermitDate: card.extensionPermitDate || '',
         extensionPermitCategory: card.extensionPermitCategory || '',
         trainingEndDate: card.trainingEndDate || '',
-        sessionPassed: card.sessionPassed || '',
-        sessionPassedDate: card.sessionPassedDate || '',
+        sessionPassed: passedInfo.sessionPassed,
+        sessionPassedDate: passedInfo.sessionPassedDate,
       });
     } else if (!selectedStudentId) {
       resetForm();
     }
-  }, [selectedStudentId, students, isEditing, agenceName]);
+  }, [selectedStudentId, students, examResults, isEditing, agenceName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1243,16 +1278,10 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       });
   }, [students, selectedDate]);
 
-  // استخراج الناجحين من الشهر المختار بنفس ترتيب PrintDetailedResults وتعبئة جميع الحقول من المترشح مع توحيد المكرر
-  const passedCandidatesFromResults = useMemo(() => {
-    const monthNames = [
-      'يناير', 'فبراير', 'مارس', 'أبريل', 'ماي', 'يونيو',
-      'يوليوز', 'غشت', 'شتنبر', 'أكتوبر', 'نوفمبر', 'دجنبر',
-    ];
+  // استخراج الناجحين من الشهر المختار وتعبئة sessionPassed و sessionPassedDate من success_date اليدوي فقط بدون أي تاريخ تلقائي
+ const passedCandidatesFromResults = useMemo(() => {
     const targetYear = selectedDate.getFullYear();
     const targetMonth = selectedDate.getMonth();
-    const monthLabel = `${monthNames[targetMonth]} ${targetYear}`;
-    const fallbackMonthDate = selectedDate.toISOString().split('T')[0];
 
     const list: TheoryFormData[] = [];
 
@@ -1266,15 +1295,13 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
       if (!matched) continue;
 
-      // التأكد من أن النتيجة تابعة للشهر المختار
-      const resDateRaw = (matched as any).updated_at || (matched as any).created_at || (matched as any).exam_date || student.exam_date || '';
-      if (resDateRaw) {
-        const parsedResDate = new Date(resDateRaw);
-        if (!Number.isNaN(parsedResDate.getTime())) {
-          if (parsedResDate.getFullYear() !== targetYear || parsedResDate.getMonth() !== targetMonth) {
-            continue;
-          }
-        }
+      const rawSuccessDate = (matched as any).success_date;
+      if (!rawSuccessDate) continue;
+
+      const parsedSuccessDate = new Date(rawSuccessDate);
+      if (Number.isNaN(parsedSuccessDate.getTime())) continue;
+      if (parsedSuccessDate.getFullYear() !== targetYear || parsedSuccessDate.getMonth() !== targetMonth) {
+        continue;
       }
 
       const passT1 = matched.theory_result === 'admis';
@@ -1291,20 +1318,8 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
       if (!isAdmis) continue;
 
-      const isFirstSessionPass = (passT1 && passP1) || (failT1 && passT2 && passP1);
-      const sessionPassed = isFirstSessionPass
-        ? `الامتحان الأول - ${monthLabel}`
-        : `الامتحان الثاني - ${monthLabel}`;
-
-      // تاريخ النجاح هو نهار تعمير/تحديث النتيجة في exam_results أولاً
-      const rawResultDate =
-        (matched as any).updated_at ||
-        (matched as any).created_at ||
-        (isFirstSessionPass
-          ? ((matched as any).exam_date || student.exam_date || fallbackMonthDate)
-          : ((matched as any).exam2_date || (student as any).exam2_date || student.exam_date || fallbackMonthDate));
-
-      const sessionPassedDate = String(rawResultDate).split('T')[0] || fallbackMonthDate;
+      const sessionPassed = passT1 && passP1 ? 'الدورة 01' : 'الدورة 02';
+      const sessionPassedDate = String(rawSuccessDate).split('T')[0].trim();
 
       const isHeavy = Boolean(student.license_type && student.license_type !== 'B');
       const card = !isHeavy && student.candidate_card && typeof student.candidate_card === 'object'

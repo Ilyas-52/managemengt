@@ -54,9 +54,8 @@ const parseYearMonth = (rawDate?: string | null): { year: number; month: number 
 };
 
 const getPassedSessionInfo = (
-    student: any,
-    result?: Partial<ExamResult>,
-    reportDate?: Date
+    _student: any,
+    result?: Partial<ExamResult>
 ): { isPassed: boolean; sessionLabel: string; passedDate: string } => {
     if (!result) {
         return { isPassed: false, sessionLabel: '', passedDate: '' };
@@ -78,36 +77,19 @@ const getPassedSessionInfo = (
         return { isPassed: false, sessionLabel: '', passedDate: '' };
     }
 
-    const refDate = reportDate || new Date();
-    const monthLabel = `${MONTH_NAMES_AR[refDate.getMonth()]} ${refDate.getFullYear()}`;
-    const fallbackDate = refDate.toISOString().split('T')[0];
+    const sessionLabel = passT1 && passP1 ? 'الدورة 01' : 'الدورة 02';
 
-    const isFirstSessionPass = (passT1 && passP1) || (failT1 && passT2 && passP1);
-    const sessionLabel = isFirstSessionPass
-        ? `الامتحان الأول - ${monthLabel}`
-        : `الامتحان الثاني - ${monthLabel}`;
-
-    const examFallbackDate = isFirstSessionPass
-        ? ((result as any).exam_date || student?.exam_date || student?.examDate || student?.exam1Date || fallbackDate)
-        : ((result as any).exam2_date || (student as any)?.exam2_date || student?.exam2Date || (result as any).exam_date || student?.exam_date || student?.examDate || fallbackDate);
-
-    // تاريخ تعمير/تحديث النتيجة أولاً، ثم تاريخ الامتحان/الشهر كبديل احتياطي
-    const filledResultDate =
-        (result as any).updated_at ||
-        (result as any).created_at ||
-        examFallbackDate;
-
-    const passedDate = String(filledResultDate || fallbackDate).split('T')[0] || fallbackDate;
+    const rawSuccessDate = (result as any).success_date;
+    const passedDate = rawSuccessDate ? String(rawSuccessDate).split('T')[0].trim() : '';
 
     return { isPassed: true, sessionLabel, passedDate };
 };
 
 const normalizeCandidateFromStudent = (
     student: any,
-    result?: Partial<ExamResult>,
-    reportDate?: Date
+    result?: Partial<ExamResult>
 ): TheoryFormData => {
-    const passedInfo = getPassedSessionInfo(student, result, reportDate);
+    const passedInfo = getPassedSessionInfo(student, result);
     const card =
         student?.candidate_card && typeof student.candidate_card === 'object'
             ? student.candidate_card
@@ -306,7 +288,7 @@ export default function RegisterBookPrint({
         }
     }, [dismissedAutoKeys, printedStorageKey, storageKey]);
 
-    // استخراج الناجحين فقط من الشهر المختار حسب تاريخ تعمير/تحديث النتيجة
+    // استخراج الناجحين فقط من الشهر المختار حسب تاريخ النجاح اليدوي وبنفس ترتيب قائمة التلامذ
     const { autoPassedCandidates, allPassedMonthKeys } = useMemo(() => {
         const monthPassedSet = new Set<string>();
         if (!Array.isArray(students) || students.length === 0) {
@@ -336,7 +318,7 @@ export default function RegisterBookPrint({
                 return sameId || (fullName && rName === fullName);
             });
 
-            const passedInfo = getPassedSessionInfo(student, matchedResult, refDate);
+            const passedInfo = getPassedSessionInfo(student, matchedResult);
             if (!passedInfo.isPassed) continue;
 
             const ym = parseYearMonth(passedInfo.passedDate);
@@ -344,7 +326,7 @@ export default function RegisterBookPrint({
                 continue;
             }
 
-            const candidate = normalizeCandidateFromStudent(student, matchedResult, refDate);
+            const candidate = normalizeCandidateFromStudent(student, matchedResult);
             const key = getCandidateKey(candidate);
             monthPassedSet.add(key);
 
@@ -357,9 +339,8 @@ export default function RegisterBookPrint({
             autoPassedCandidates: list.slice(0, MAX_ROWS_PER_PAGE),
             allPassedMonthKeys: monthPassedSet,
         };
-    }, [students, examResults, refDate, targetYear, targetMonth, dismissedAutoKeys]);
+    }, [students, examResults, targetYear, targetMonth, dismissedAutoKeys]);
 
-    // عرض الناجحين فقط والذين تاريخ تعمير/تحديث نجاحهم في الشهر المختار
     const mergedActiveList = useMemo(() => {
         const result: Array<{ item: TheoryFormData; isConfirmed: boolean; confirmedIdx: number | null }> = [];
         const seen = new Set<string>();
@@ -536,7 +517,6 @@ export default function RegisterBookPrint({
                 key={item?.id ? `${item.id}-${index}` : `empty-slot-${index}`}
                 className="register-row grid grid-cols-12 border-b-[2px] last:border-b-0 border-slate-950 bg-white text-slate-950"
             >
-                {/* المعلومات على اليسار */}
                 <div className="col-span-9 px-4 py-2 space-y-1 text-[13px] sm:text-[13.5px] font-bold leading-snug">
                     <div className="flex items-baseline gap-2">
                         <span className="shrink-0">الاسم الشخصي والعائلي:</span>
@@ -634,7 +614,6 @@ export default function RegisterBookPrint({
                     </div>
                 </div>
 
-                {/* خانة الصورة على اليمين */}
                 <div className="col-span-3 border-r-[2px] border-slate-950 p-2.5 flex flex-col justify-between items-center bg-white">
                     <div className="w-full flex-1 border-[1.5px] border-slate-950 flex items-center justify-center text-xs font-black text-slate-900">
                         صورة
