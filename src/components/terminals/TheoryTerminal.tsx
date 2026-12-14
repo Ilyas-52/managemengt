@@ -2,9 +2,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import TheorieHeader from '@/components/theorie/TheorieHeader';
-import { Printer, Search, Save, User, CheckCircle2, X, GraduationCap, Car, LockIcon, FileCheck2, AlertCircle, ClipboardList, BookOpen } from 'lucide-react';
+import { Printer, Search, Save, User, CheckCircle2, X, GraduationCap, Car, LockIcon, FileCheck2, AlertCircle, ClipboardList, BookOpen, Bike, Truck } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import dynamic from 'next/dynamic';
+import MotoAReportsPanel from '@/components/theorie/moto-a/MotoAReportsPanel';
+import HeavyWeeklyTranchesButton from '@/components/theorie/heavyEDC/HeavyWeeklyTranchesButton';
 
 const PdfButton = dynamic(() => import('@/components/theorie/trancheButton'), {
   ssr: false,
@@ -57,6 +59,7 @@ interface Student {
   exam_date: string | null;
   created_at?: string;
   agence_id?: string;
+  agence_name?: string;
   license_type?: string;
   training_location?: string;
   notes?: string | null;
@@ -223,6 +226,7 @@ const extractPassedInfoFromExamResult = (res: any): { sessionPassed: string; ses
 
   return { sessionPassed, sessionPassedDate };
 };
+
 function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: string) {
   if (isTruckLicenseType(data.licenseType)) {
     return null;
@@ -741,7 +745,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const [students, setStudents] = useState<Student[]>([]);
   const [examResults, setExamResults] = useState<ExamResult[]>([]);
   const [agencies, setAgencies] = useState<{ id: string; name: string }[]>([]);
-  const [activePanel, setActivePanel] = useState<'registration' | 'exams'>('registration');
+  const [activePanel, setActivePanel] = useState<'registration' | 'moto_a_reports' | 'heavy_reports' | 'exams'>('registration');
   const [examSearchTerm, setExamSearchTerm] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const isSubmitting = useRef(false);
@@ -827,18 +831,41 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
   const fetchStudents = async () => {
     try {
-      const isBoudinar = agenceName.toLowerCase() === 'boudinar' || agenceName === 'Boudinar';
+      const normAgency = String(agenceName || '').trim().toLowerCase();
+      const isBoudinar = normAgency === 'boudinar';
+      const isTazaghine = normAgency === 'tazaghine' || String(agenceName || '').includes('تازغين');
 
-      const [stRes, truckRes, examRes] = await Promise.all([
+      const truckQuery = isBoudinar
+        ? supabase.from('truck_students').select('*').order('created_at', { ascending: false })
+        : isTazaghine
+          ? supabase.from('truck_students').select('*').eq('license_type', 'A').order('created_at', { ascending: false })
+          : supabase.from('truck_students').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false });
+
+      const examQuery = isTazaghine
+        ? supabase.from('exam_results').select('*')
+        : supabase.from('exam_results').select('*').eq('agence_id', agenceId);
+
+      const [stRes, truckRes, examRes, agRes] = await Promise.all([
         supabase.from('students').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false }),
-        isBoudinar
-          ? supabase.from('truck_students').select('*').order('created_at', { ascending: false })
-          : supabase.from('truck_students').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false }),
-        supabase.from('exam_results').select('*').eq('agence_id', agenceId)
+        truckQuery,
+        examQuery,
+        supabase.from('agencies').select('id, name'),
       ]);
 
-      const normalStudents = (stRes.data || []).map((s: any) => ({ ...s, license_type: 'B' }));
-      const heavyStudents = (truckRes.data || []).map((s: any) => ({ ...s }));
+      const agencyMap = new Map<string, string>(
+        (agRes.data || []).map((a: any) => [String(a.id), String(a.name)])
+      );
+
+      const normalStudents = (stRes.data || []).map((s: any) => ({
+        ...s,
+        license_type: 'B',
+        agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || agenceName,
+      }));
+
+      const heavyStudents = (truckRes.data || []).map((s: any) => ({
+        ...s,
+        agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || '',
+      }));
 
       const allMerged = [...normalStudents, ...heavyStudents].sort(
         (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
@@ -857,14 +884,29 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     fetchAgencies();
     fetchStudents();
 
+    const normAgency = String(agenceName || '').trim().toLowerCase();
+    const isTazaghine = normAgency === 'tazaghine' || String(agenceName || '').includes('تازغين');
+
     const channel = supabase.channel(`theory-sync-${agenceId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'students', filter: `agence_id=eq.${agenceId}` }, () => fetchStudents())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'truck_students', filter: `agence_id=eq.${agenceId}` }, () => fetchStudents())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'exam_results', filter: `agence_id=eq.${agenceId}` }, () => fetchStudents())
+      .on(
+        'postgres_changes',
+        isTazaghine
+          ? { event: '*', schema: 'public', table: 'truck_students' }
+          : { event: '*', schema: 'public', table: 'truck_students', filter: `agence_id=eq.${agenceId}` },
+        () => fetchStudents()
+      )
+      .on(
+        'postgres_changes',
+        isTazaghine
+          ? { event: '*', schema: 'public', table: 'exam_results' }
+          : { event: '*', schema: 'public', table: 'exam_results', filter: `agence_id=eq.${agenceId}` },
+        () => fetchStudents()
+      )
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [agenceId]);
+  }, [agenceId, agenceName]);
 
   const resetForm = () => {
     setSelectedStudentId(null);
@@ -1239,8 +1281,17 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   };
 
   const filteredHeavyStudents = useMemo(() => {
+    const currentAgencyNorm = String(agenceName || '').trim().toLowerCase();
+
     return students
       .filter((s) => s.license_type && s.license_type !== 'B')
+      .filter((s) => {
+        if (agenceId && s.agence_id) {
+          return String(s.agence_id) === String(agenceId);
+        }
+        const stAgencyNorm = String(s.agence_name || (s as any).agency || '').trim().toLowerCase();
+        return !stAgencyNorm || stAgencyNorm === currentAgencyNorm;
+      })
       .filter((s) => s.exam_date && s.exam_date.trim() !== '')
       .filter((s) => {
         if (!examSearchTerm) return true;
@@ -1251,9 +1302,8 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         );
       })
       .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime());
-  }, [students, examSearchTerm]);
+  }, [students, examSearchTerm, agenceId, agenceName]);
 
-  // فلترة التلامذ الذين لديهم تاريخ امتحان أول فقط في الشهر والسنة المختارين في selectedDate لطباعة النتائج
   const selectedMonthStudentsForPrint = useMemo(() => {
     const targetYear = selectedDate.getFullYear();
     const targetMonth = selectedDate.getMonth();
@@ -1278,8 +1328,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       });
   }, [students, selectedDate]);
 
-  // استخراج الناجحين من الشهر المختار وتعبئة sessionPassed و sessionPassedDate من success_date اليدوي فقط بدون أي تاريخ تلقائي
- const passedCandidatesFromResults = useMemo(() => {
+  const passedCandidatesFromResults = useMemo(() => {
     const targetYear = selectedDate.getFullYear();
     const targetMonth = selectedDate.getMonth();
 
@@ -1411,12 +1460,12 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       />
 
       <main className="flex-1 p-4 md:p-8">
-        <div className="max-w-xl mx-auto mt-24 md:mt-12 mb-8 px-4">
-          <div className="bg-white/80 backdrop-blur-xl p-1.5 rounded-full border border-slate-200/50 shadow-sm flex items-center justify-between gap-1">
+        <div className="max-w-4xl mx-auto mt-24 md:mt-12 mb-8 px-4">
+          <div className="bg-white/80 backdrop-blur-xl p-1.5 rounded-full border border-slate-200/50 shadow-sm flex items-center justify-between gap-1 overflow-x-auto">
             <button
               type="button"
               onClick={() => setActivePanel('registration')}
-              className={`flex-1 flex items-center justify-center gap-1.5 h-10 rounded-full text-[11px] transition-all font-black ${
+              className={`flex-1 min-w-[140px] flex items-center justify-center gap-1.5 h-10 px-3 rounded-full text-[11px] whitespace-nowrap transition-all font-black cursor-pointer ${
                 activePanel === 'registration'
                   ? 'bg-slate-900 text-white shadow-md'
                   : 'text-slate-400 hover:bg-slate-50'
@@ -1427,8 +1476,32 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             </button>
             <button
               type="button"
+              onClick={() => setActivePanel('moto_a_reports')}
+              className={`flex-1 min-w-[140px] flex items-center justify-center gap-1.5 h-10 px-3 rounded-full text-[11px] whitespace-nowrap transition-all font-black cursor-pointer ${
+                activePanel === 'moto_a_reports'
+                  ? 'bg-slate-900 text-white shadow-md'
+                  : 'text-slate-400 hover:bg-slate-50'
+              }`}
+            >
+              <Bike size={14} />
+              تقرير الدراجات
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePanel('heavy_reports')}
+              className={`flex-1 min-w-[145px] flex items-center justify-center gap-1.5 h-10 px-3 rounded-full text-[11px] whitespace-nowrap transition-all font-black cursor-pointer ${
+                activePanel === 'heavy_reports'
+                  ? 'bg-slate-900 text-white shadow-md'
+                  : 'text-slate-400 hover:bg-slate-50'
+              }`}
+            >
+              <Truck size={14} />
+              تقرير الوزن الثقيل
+            </button>
+            <button
+              type="button"
               onClick={() => setActivePanel('exams')}
-              className={`flex-1 flex items-center justify-center gap-1.5 h-10 rounded-full text-[11px] transition-all font-black ${
+              className={`flex-1 min-w-[140px] flex items-center justify-center gap-1.5 h-10 px-3 rounded-full text-[11px] whitespace-nowrap transition-all font-black cursor-pointer ${
                 activePanel === 'exams'
                   ? 'bg-[#0F5A3E] text-white shadow-md'
                   : 'text-slate-400 hover:bg-slate-50'
@@ -1440,7 +1513,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
           </div>
         </div>
 
-        {activePanel === 'registration' ? (
+        {activePanel === 'registration' && (
           <>
             <div className="max-w-6xl mx-auto mb-10 px-4">
               <div className="text-center mb-8 flex flex-wrap justify-center items-center gap-3">
@@ -1538,7 +1611,32 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
               />
             </div>
           </>
-        ) : (
+        )}
+
+        {activePanel === 'moto_a_reports' && (
+          <div className="max-w-6xl mx-auto px-4">
+            <MotoAReportsPanel
+              students={students}
+              examResults={examResults}
+              agenceName={agenceName}
+              selectedDate={selectedDate}
+            />
+          </div>
+        )}
+
+        {activePanel === 'heavy_reports' && (
+          <div className="max-w-6xl mx-auto px-4">
+            <div className="bg-white/85 backdrop-blur-md border border-slate-200 rounded-[35px] p-6 shadow-xl text-center space-y-2">
+              <HeavyWeeklyTranchesButton
+                students={students}
+                agenceName={agenceName}
+                selectedDate={selectedDate}
+              />
+            </div>
+          </div>
+        )}
+
+        {activePanel === 'exams' && (
           <div className="max-w-6xl mx-auto px-4">
             <div className="bg-white/80 backdrop-blur-md border border-slate-200 rounded-[35px] p-6 shadow-xl space-y-6">
               <div className="flex flex-col md:flex-row justify-between items-center gap-4">

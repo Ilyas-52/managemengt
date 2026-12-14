@@ -5,7 +5,9 @@ import { supabase } from '@/lib/supabase';
 import NotificationDropdown from '@/components/NotificationDropdown';
 import { useNotifications } from '@/hooks/useNotifications';
 import ManagerGPRS from '@/components/manager/ManagerGPRS';
-import ManagerTrucks from '@/components/manager/ManagerTrucks';
+import ManagerMotoA from '@/components/manager/ManagerMotoA';
+import ManagerHeavyCDE from '@/components/manager/ManagerHeavyCDE';
+import ManagerHeavyExamsByAgency from '@/components/manager/ManagerHeavyExamsByAgency';
 import { Search, ShieldCheck, Clock, Scale, Menu, X, Calendar, Car, ChevronDown, Gauge, LogOut, AlertTriangle } from 'lucide-react';
 
 // استيراد الشقوف
@@ -497,6 +499,7 @@ export default function ManagerTerminal() {
                 <div className="mb-8 space-y-4">
                     <div>
                         <button
+                            type="button"
                             onClick={() => setShowAgenciesMenu(!showAgenciesMenu)}
                             className={`w-full text-right p-5 rounded-[25px] border-2 font-black italic transition-all flex items-center justify-between ${showAgenciesMenu ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
                         >
@@ -508,6 +511,7 @@ export default function ManagerTerminal() {
                                 {agencies.map(agency => (
                                     <div key={agency.id} className="flex flex-col gap-1">
                                         <button
+                                            type="button"
                                             onClick={() => {
                                                 if (expandedAgencyId === agency.id) {
                                                     setExpandedAgencyId(null);
@@ -532,6 +536,7 @@ export default function ManagerTerminal() {
                                             <div className="mr-4 pr-4 border-r-2 border-slate-200 flex flex-col gap-2 py-2">
                                                 <div className="space-y-1">
                                                     <button
+                                                        type="button"
                                                         onClick={() => {
                                                             setActiveStaff(theoreticalInstructor);
                                                             setShowNathariSub(!showNathariSub);
@@ -544,15 +549,32 @@ export default function ManagerTerminal() {
                                                     </button>
                                                     {showNathariSub && (
                                                         <div className="mr-3 pr-3 border-r-2 border-emerald-100 flex flex-col gap-1 py-1">
-                                                            <button onClick={() => { setActiveNathariTab('auto'); setActiveStaff(theoreticalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'auto' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => { setActiveNathariTab('auto'); setActiveStaff(theoreticalInstructor); }}
+                                                                className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'auto' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}
+                                                            >
                                                                 🚗 السيارات
                                                             </button>
-                                                            {selectedAgency?.name === 'Boudinar' && (
-                                                                <button onClick={() => { setActiveNathariTab('truck'); setActiveStaff(theoreticalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'truck' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
-                                                                    🚛 الشاحنات
-                                                                </button>
-                                                            )}
-                                                            <button onClick={() => { setActiveNathariTab('archive'); setActiveStaff(theoreticalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'archive' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => { setActiveNathariTab('moto'); setActiveStaff(theoreticalInstructor); }}
+                                                                className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'moto' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}
+                                                            >
+                                                                🏍️ الدراجات
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => { setActiveNathariTab('heavy'); setActiveStaff(theoreticalInstructor); }}
+                                                                className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'heavy' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}
+                                                            >
+                                                                🚛 الوزن الثقيل
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => { setActiveNathariTab('archive'); setActiveStaff(theoreticalInstructor); }}
+                                                                className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'archive' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}
+                                                            >
                                                                 🗂️ الأرشيف
                                                             </button>
                                                         </div>
@@ -561,6 +583,7 @@ export default function ManagerTerminal() {
 
                                                 <div className="space-y-1">
                                                     <button
+                                                        type="button"
                                                         onClick={() => {
                                                             setActiveStaff(practicalInstructor);
                                                             setShowHamzaSub(!showHamzaSub);
@@ -576,19 +599,19 @@ export default function ManagerTerminal() {
                                                     </button>
                                                     {showHamzaSub && (
                                                         <div className="mr-3 pr-3 border-r-2 border-slate-200 flex flex-col gap-1 py-1">
-                                                            <button onClick={() => { setActiveSubTab('emploi'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'emploi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                            <button type="button" onClick={() => { setActiveSubTab('emploi'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'emploi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                 📅 البرنامج
                                                             </button>
-                                                            <button onClick={() => { setActiveSubTab('vehicule'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'vehicule' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                            <button type="button" onClick={() => { setActiveSubTab('vehicule'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'vehicule' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                 🚗 السيارة
                                                             </button>
-                                                            <button onClick={() => { setActiveSubTab('cash'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'cash' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                            <button type="button" onClick={() => { setActiveSubTab('cash'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'cash' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                 💰 الصندوق
                                                             </button>
-                                                            <button onClick={() => { setActiveSubTab(selectedAgency?.name === 'Boudinar' ? 'exams-car' : 'exams'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${(activeSubTab === 'exams' || activeSubTab === 'exams-car') ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                            <button type="button" onClick={() => { setActiveSubTab(selectedAgency?.name === 'Boudinar' ? 'exams-car' : 'exams'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${(activeSubTab === 'exams' || activeSubTab === 'exams-car') ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                 📝 الامتحانات
                                                             </button>
-                                                            <button onClick={() => { setActiveSubTab('suivi'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'suivi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                            <button type="button" onClick={() => { setActiveSubTab('suivi'); setActiveStaff(practicalInstructor); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'suivi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                 📊 التتبع
                                                             </button>
                                                         </div>
@@ -603,6 +626,7 @@ export default function ManagerTerminal() {
                     </div>
 
                     <button
+                        type="button"
                         onClick={() => {
                             const boudinar = agencies.find(a => a.name === 'Boudinar');
                             if (boudinar) setSelectedAgency(boudinar);
@@ -619,6 +643,7 @@ export default function ManagerTerminal() {
                     </button>
 
                     <button
+                        type="button"
                         onClick={() => {
                             const boudinar = agencies.find(a => a.name === 'Boudinar');
                             if (boudinar) setSelectedAgency(boudinar);
@@ -636,6 +661,7 @@ export default function ManagerTerminal() {
                     </button>
 
                     <button
+                        type="button"
                         onClick={() => {
                             setActiveStaff('holidays');
                             setShowNathariSub(false);
@@ -673,6 +699,7 @@ export default function ManagerTerminal() {
                     )}
 
                     <button
+                        type="button"
                         onClick={() => {
                             setActiveStaff('fleet');
                             setShowFleetAlertsBanner(true);
@@ -696,6 +723,7 @@ export default function ManagerTerminal() {
                     </button>
 
                     <button
+                        type="button"
                         onClick={() => {
                             setActiveStaff('penalties');
                             setShowNathariSub(false);
@@ -712,6 +740,7 @@ export default function ManagerTerminal() {
                     </button>
 
                     <button
+                        type="button"
                         onClick={() => {
                             setActiveStaff('fleetOperations');
                             setShowNathariSub(false);
@@ -726,6 +755,7 @@ export default function ManagerTerminal() {
                     </button>
 
                     <button
+                        type="button"
                         onClick={() => {
                             setActiveStaff('extraHours');
                             setShowNathariSub(false);
@@ -747,6 +777,7 @@ export default function ManagerTerminal() {
                 <header className="sticky top-0 w-full flex flex-col sm:flex-row items-center justify-between gap-3 px-3 py-3 lg:px-10 lg:py-6 border-b border-slate-200 bg-white z-[1000] shadow-sm">
                     <div className="flex items-center gap-4 flex-1 w-full sm:w-auto">
                         <button
+                            type="button"
                             onClick={() => setIsSidebarOpen(true)}
                             className="lg:hidden text-slate-900 bg-slate-100 p-2.5 rounded-xl relative z-50 animate-pulse"
                         >
@@ -770,6 +801,7 @@ export default function ManagerTerminal() {
 
                     <div className="flex flex-row items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
                         <button
+                            type="button"
                             onClick={handleLogout}
                             className="flex items-center gap-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 p-2 sm:px-3 sm:py-1.5 rounded-full text-xs font-black transition-colors border border-rose-100"
                         >
@@ -881,7 +913,8 @@ export default function ManagerTerminal() {
                             {activeStaff?.trim().toLowerCase() === theoreticalInstructor.toLowerCase() ? (
                                 <div className="space-y-8">
                                     {activeNathariTab === 'auto' && <ManagerFinance filteredStudents={filteredStudents} financialStats={financialStats} highlightedName={null} highlightExpiry={0} selectedAgency={selectedAgency} />}
-                                    {activeNathariTab === 'truck' && selectedAgency?.name === 'Boudinar' && <ManagerTrucks selectedAgency={selectedAgency} />}
+                                    {activeNathariTab === 'moto' && <ManagerMotoA selectedAgency={selectedAgency} searchTerm={searchTerm} viewMode="registration" />}
+                                    {activeNathariTab === 'heavy' && <ManagerHeavyCDE selectedAgency={selectedAgency} searchTerm={searchTerm} viewMode="registration" />}
                                     {activeNathariTab === 'archive' && <GlobalReports selectedAgency={selectedAgency} />}
                                 </div>
                             ) : (
@@ -891,8 +924,8 @@ export default function ManagerTerminal() {
                                     {activeSubTab === 'vehicule' && <ManagerVehicle mileage_start={hamzaLogistics.mileage_start || 0} mileage_end={hamzaLogistics.mileage_end || 0} fuel_expense={hamzaLogistics.fuel_expense || 0} selectedAgency={selectedAgency} instructorName={practicalInstructor} />}
                                     {activeSubTab === 'cash' && <ManagerCash balance={hamzaLogistics.balance || 0} ledger={hamzaLedger} previousBalance={previousBalance} selectedAgency={selectedAgency} instructorName={practicalInstructor} />}
                                     {(activeSubTab === 'exams-car' || activeSubTab === 'exams') && <ManagerExams students={filteredStudents} examResults={examResults} highlightedName={null} highlightExpiry={0} selectedAgency={selectedAgency} instructorName={practicalInstructor} selectedDate={selectedDate} />}
-                                    {activeSubTab === 'exams-truck' && selectedAgency?.name === 'Boudinar' && <ManagerTrucks selectedAgency={selectedAgency} viewMode="exams" />}
                                     {activeSubTab === 'gprs' && selectedAgency?.name === 'Boudinar' && <ManagerGPRS weekDate={selectedDate} selectedAgency={selectedAgency} />}
+                                    {activeSubTab === 'exams-truck' && <ManagerHeavyExamsByAgency agencies={agencies} searchTerm={searchTerm} />}
                                 </div>
                             )}
                         </div>
@@ -911,7 +944,7 @@ export default function ManagerTerminal() {
                     <aside className="absolute right-0 top-0 bottom-0 w-[300px] bg-white p-6 shadow-2xl flex flex-col overflow-y-auto h-full pb-20 animate-in slide-in-from-right duration-300">
                         <div className="flex justify-between items-center mb-8">
                             <h2 className="text-xl font-black italic">الـقـائـمـة</h2>
-                            <button onClick={() => setIsSidebarOpen(false)} className="p-2 bg-slate-100 rounded-full">
+                            <button type="button" onClick={() => setIsSidebarOpen(false)} className="p-2 bg-slate-100 rounded-full">
                                 <X size={20} />
                             </button>
                         </div>
@@ -919,6 +952,7 @@ export default function ManagerTerminal() {
                         <div className="mb-8 space-y-4">
                             <div>
                                 <button
+                                    type="button"
                                     onClick={() => setShowAgenciesMenu(!showAgenciesMenu)}
                                     className={`w-full text-right p-5 rounded-[25px] border-2 font-black italic flex items-center justify-between ${showAgenciesMenu ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
                                 >
@@ -930,6 +964,7 @@ export default function ManagerTerminal() {
                                         {agencies.map(agency => (
                                             <div key={agency.id} className="flex flex-col gap-1">
                                                 <button
+                                                    type="button"
                                                     onClick={() => {
                                                         if (expandedAgencyId === agency.id) {
                                                             setExpandedAgencyId(null);
@@ -954,6 +989,7 @@ export default function ManagerTerminal() {
                                                     <div className="mr-4 pr-4 border-r-2 border-slate-200 flex flex-col gap-2 py-2">
                                                         <div className="space-y-1">
                                                             <button
+                                                                type="button"
                                                                 onClick={() => {
                                                                     setActiveStaff(theoreticalInstructor);
                                                                     setShowNathariSub(!showNathariSub);
@@ -966,15 +1002,16 @@ export default function ManagerTerminal() {
                                                             </button>
                                                             {showNathariSub && (
                                                                 <div className="mr-3 pr-3 border-r-2 border-emerald-100 flex flex-col gap-1 py-1">
-                                                                    <button onClick={() => { setActiveNathariTab('auto'); setActiveStaff(theoreticalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'auto' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                    <button type="button" onClick={() => { setActiveNathariTab('auto'); setActiveStaff(theoreticalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'auto' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                         🚗 السيارات
                                                                     </button>
-                                                                    {selectedAgency?.name === 'Boudinar' && (
-                                                                        <button onClick={() => { setActiveNathariTab('truck'); setActiveStaff(theoreticalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'truck' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
-                                                                            🚛 الشاحنات
-                                                                        </button>
-                                                                    )}
-                                                                    <button onClick={() => { setActiveNathariTab('archive'); setActiveStaff(theoreticalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'archive' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                    <button type="button" onClick={() => { setActiveNathariTab('moto'); setActiveStaff(theoreticalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'moto' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                        🏍️ الدراجات
+                                                                    </button>
+                                                                    <button type="button" onClick={() => { setActiveNathariTab('heavy'); setActiveStaff(theoreticalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'heavy' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                        🚛 الوزن الثقيل
+                                                                    </button>
+                                                                    <button type="button" onClick={() => { setActiveNathariTab('archive'); setActiveStaff(theoreticalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeNathariTab === 'archive' ? 'bg-[#0F5A3E]/10 text-[#0F5A3E]' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                         🗂️ الأرشيف
                                                                     </button>
                                                                 </div>
@@ -983,6 +1020,7 @@ export default function ManagerTerminal() {
 
                                                         <div className="space-y-1">
                                                             <button
+                                                                type="button"
                                                                 onClick={() => {
                                                                     setActiveStaff(practicalInstructor);
                                                                     setShowHamzaSub(!showHamzaSub);
@@ -998,19 +1036,19 @@ export default function ManagerTerminal() {
                                                             </button>
                                                             {showHamzaSub && (
                                                                 <div className="mr-3 pr-3 border-r-2 border-slate-200 flex flex-col gap-1 py-1">
-                                                                    <button onClick={() => { setActiveSubTab('emploi'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'emploi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                    <button type="button" onClick={() => { setActiveSubTab('emploi'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'emploi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                         📅 البرنامج
                                                                     </button>
-                                                                    <button onClick={() => { setActiveSubTab('vehicule'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'vehicule' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                    <button type="button" onClick={() => { setActiveSubTab('vehicule'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'vehicule' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                         🚗 السيارة
                                                                     </button>
-                                                                    <button onClick={() => { setActiveSubTab('cash'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'cash' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                    <button type="button" onClick={() => { setActiveSubTab('cash'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'cash' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                         💰 الصندوق
                                                                     </button>
-                                                                    <button onClick={() => { setActiveSubTab(selectedAgency?.name === 'Boudinar' ? 'exams-car' : 'exams'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${(activeSubTab === 'exams' || activeSubTab === 'exams-car') ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                    <button type="button" onClick={() => { setActiveSubTab(selectedAgency?.name === 'Boudinar' ? 'exams-car' : 'exams'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${(activeSubTab === 'exams' || activeSubTab === 'exams-car') ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                         📝 الامتحانات
                                                                     </button>
-                                                                    <button onClick={() => { setActiveSubTab('suivi'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'suivi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
+                                                                    <button type="button" onClick={() => { setActiveSubTab('suivi'); setActiveStaff(practicalInstructor); setIsSidebarOpen(false); }} className={`flex items-center gap-2 p-3 rounded-lg text-[10px] font-black transition-all ${activeSubTab === 'suivi' ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-50'}`}>
                                                                         📊 التتبع
                                                                     </button>
                                                                 </div>
@@ -1025,6 +1063,7 @@ export default function ManagerTerminal() {
                             </div>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     const boudinar = agencies.find(a => a.name === 'Boudinar');
                                     if (boudinar) setSelectedAgency(boudinar);
@@ -1042,6 +1081,7 @@ export default function ManagerTerminal() {
                             </button>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     const boudinar = agencies.find(a => a.name === 'Boudinar');
                                     if (boudinar) setSelectedAgency(boudinar);
@@ -1060,6 +1100,7 @@ export default function ManagerTerminal() {
                             </button>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     setActiveStaff('holidays');
                                     setShowNathariSub(false);
@@ -1075,6 +1116,7 @@ export default function ManagerTerminal() {
                             </button>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     setActiveStaff('fleet');
                                     setShowFleetAlertsBanner(true);
@@ -1099,6 +1141,7 @@ export default function ManagerTerminal() {
                             </button>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     setActiveStaff('penalties');
                                     setShowNathariSub(false);
@@ -1116,6 +1159,7 @@ export default function ManagerTerminal() {
                             </button>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     setActiveStaff('fleetOperations');
                                     setShowNathariSub(false);
@@ -1136,6 +1180,7 @@ export default function ManagerTerminal() {
                             </button>
 
                             <button
+                                type="button"
                                 onClick={() => {
                                     setActiveStaff('extraHours');
                                     setShowNathariSub(false);
@@ -1424,9 +1469,23 @@ function ManagerFleetOperations() {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-slate-800">
-                        {records.map(row => (
-                            <FleetRow key={row.id} row={row} onSave={handleSave} onDelete={handleDeleteFleet} onEdit={handleEditFleet} />
-                        ))}
+                        {loading ? (
+                            <tr>
+                                <td colSpan={13} className="p-8 text-center text-slate-400 font-black">
+                                    جاري التحميل...
+                                </td>
+                            </tr>
+                        ) : records.length === 0 ? (
+                            <tr>
+                                <td colSpan={13} className="p-8 text-center text-slate-400 font-black">
+                                    لا توجد عمليات مسجلة لهذه السيارة
+                                </td>
+                            </tr>
+                        ) : (
+                            records.map(row => (
+                                <FleetRow key={row.id} row={row} onSave={handleSave} onDelete={handleDeleteFleet} onEdit={handleEditFleet} />
+                            ))
+                        )}
                     </tbody>
                 </table>
             </div>
