@@ -35,6 +35,11 @@ const MONTH_NAMES_AR = [
     'يوليوز', 'غشت', 'شتنبر', 'أكتوبر', 'نوفمبر', 'دجنبر',
 ];
 
+const isCategoryB = (rawType?: string | null): boolean => {
+    const normalized = String(rawType || 'B').trim().toUpperCase();
+    return !normalized || normalized === 'B';
+};
+
 const BOUDINAR_REGISTER_PROFILE: RegisterAgencyProfile = {
     label: 'بودينار',
     instructorName: 'حمزة متموري',
@@ -69,13 +74,13 @@ const TAZAGHINE_REGISTER_PROFILE: RegisterAgencyProfile = {
     practicalHours: 20,
 };
 
-// أزغار (الياس الفاهمي / 6834 / 76/أ/10638 / صنف A) — يُستخدم عند فتح تزغين (wafae / zakaria) بسبب القلبة بينهما
+// أزغار (الياس الفاهمي / 6834 / 76/أ/10638) — يُستخدم عند فتح تزغين (wafae / zakaria) بسبب القلبة بينهما
 const AZGHAR_REGISTER_PROFILE: RegisterAgencyProfile = {
     label: 'أزغار',
     instructorName: 'الياس الفاهمي',
     instructorLicense: '6834',
     vehiclePlate: '76/أ/10638',
-    category: 'A',
+    category: 'B',
     defaultLanguage: 'العربية',
     theoryHours: 20,
     practicalHours: 20,
@@ -84,8 +89,6 @@ const AZGHAR_REGISTER_PROFILE: RegisterAgencyProfile = {
 const resolveRegisterProfile = (agenceId?: string, pathname?: string): RegisterAgencyProfile => {
     const source = `${agenceId || ''} ${pathname || ''}`.trim().toLowerCase();
 
-    // قلبة أزغار وتزغين:
-    // brahim (أزغار) -> ياخد معطيات تزغين (محمد بن يعقوب)
     if (
         source.includes('brahim') ||
         source.includes('azghar') ||
@@ -95,7 +98,6 @@ const resolveRegisterProfile = (agenceId?: string, pathname?: string): RegisterA
         return TAZAGHINE_REGISTER_PROFILE;
     }
 
-    // wafae / zakaria (تزغين) -> ياخد معطيات أزغار (الياس الفاهمي)
     if (
         source.includes('wafae') ||
         source.includes('zakaria') ||
@@ -105,7 +107,6 @@ const resolveRegisterProfile = (agenceId?: string, pathname?: string): RegisterA
         return AZGHAR_REGISTER_PROFILE;
     }
 
-    // mohammed (كرونة)
     if (
         source.includes('mohammed') ||
         source.includes('mohamed') ||
@@ -115,7 +116,6 @@ const resolveRegisterProfile = (agenceId?: string, pathname?: string): RegisterA
         return KRONA_REGISTER_PROFILE;
     }
 
-    // youssef (بودينار)
     return BOUDINAR_REGISTER_PROFILE;
 };
 
@@ -147,6 +147,17 @@ const parseYearMonth = (rawDate?: string | null): { year: number; month: number 
     };
 };
 
+const toPassedTimestamp = (rawDate?: string | null): number => {
+    if (!rawDate) return 0;
+    const clean = String(rawDate).split('T')[0].trim();
+    const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (isoMatch) {
+        return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]), 12, 0, 0).getTime();
+    }
+    const parsed = new Date(rawDate);
+    return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+};
+
 const getCandidateKey = (item?: TheoryFormData | null) => {
     if (!item) return '';
     if (item.id !== undefined && item.id !== null && String(item.id).trim() !== '') {
@@ -164,12 +175,24 @@ const readStoredBatch = (key: string): TheoryFormData[] => {
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-            return parsed.slice(0, MAX_ROWS_PER_PAGE);
+            return parsed.filter((c) => isCategoryB(c?.licenseType)).slice(0, MAX_ROWS_PER_PAGE);
         }
     } catch (err) {
         console.error('Error reading previous training register batch:', err);
     }
     return [];
+};
+
+const readStoredStringArray = (key: string): string[] => {
+    if (typeof window === 'undefined') return [];
+    try {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+        return [];
+    }
 };
 
 const getPassedSessionInfo = (
@@ -260,6 +283,10 @@ const mapStudentToCandidate = (
         ''
     ).trim();
 
+    const resolvedPassedDate =
+        passedInfo.passedDate ||
+        (student?.sessionPassedDate ? String(student.sessionPassedDate).split('T')[0].trim() : '');
+
     return {
         id: student.id,
         firstName: student.first_name || student.firstName || '',
@@ -286,7 +313,7 @@ const mapStudentToCandidate = (
         t4_medical: student.t4_medical_paid ?? student.t4_medical ?? '',
         t5_medical: student.t5_medical_paid ?? student.t5_medical ?? '',
         t6_medical: student.t6_medical_paid ?? student.t6_medical ?? '',
-        licenseType: student.license_type || student.licenseType || profile.category,
+        licenseType: 'B',
         cin: card.cin || student.cin || '',
         webReference: webRef,
         nationalRegisterNumber: webRef,
@@ -299,7 +326,7 @@ const mapStudentToCandidate = (
         practicalHours: card.practicalHours ?? student.practical_hours ?? student.practicalHours ?? profile.practicalHours,
         examLanguage: student.exam_language || student.examLanguage || profile.defaultLanguage,
         sessionPassed: passedInfo.sessionLabel,
-        sessionPassedDate: passedInfo.passedDate,
+        sessionPassedDate: resolvedPassedDate,
     };
 };
 
@@ -323,10 +350,12 @@ export default function TrainingRegisterPrint({
     const targetMonth = refDate.getMonth();
 
     const safeAgenceKey = agenceId && String(agenceId).trim() !== '' ? String(agenceId) : 'default';
-    const printedStorageKey = `training_register_printed_${safeAgenceKey}_${targetYear}_${targetMonth}`;
-    const lastPrintedBatchKey = `training_register_last_batch_${safeAgenceKey}_${targetYear}_${targetMonth}`;
+    const printedStorageKey = `training_register_printed_b_${safeAgenceKey}_${targetYear}_${targetMonth}`;
+    const sessionRemovedStorageKey = `training_register_session_removed_b_${safeAgenceKey}_${targetYear}_${targetMonth}`;
+    const lastPrintedBatchKey = `training_register_last_batch_b_${safeAgenceKey}_${targetYear}_${targetMonth}`;
 
     const [printedKeys, setPrintedKeys] = useState<string[]>([]);
+    const [sessionRemovedKeys, setSessionRemovedKeys] = useState<string[]>([]);
     const [lastPrintedBatch, setLastPrintedBatch] = useState<TheoryFormData[]>([]);
     const [restoredBatch, setRestoredBatch] = useState<TheoryFormData[]>([]);
 
@@ -336,18 +365,13 @@ export default function TrainingRegisterPrint({
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
-        try {
-            const raw = window.localStorage.getItem(printedStorageKey);
-            const parsed = raw ? JSON.parse(raw) : [];
-            setPrintedKeys(Array.isArray(parsed) ? parsed : []);
-        } catch {
-            setPrintedKeys([]);
-        }
+        setPrintedKeys(readStoredStringArray(printedStorageKey));
+        setSessionRemovedKeys(readStoredStringArray(sessionRemovedStorageKey));
         setLastPrintedBatch(readStoredBatch(lastPrintedBatchKey));
         setRestoredBatch([]);
-    }, [printedStorageKey, lastPrintedBatchKey]);
+    }, [printedStorageKey, sessionRemovedStorageKey, lastPrintedBatchKey]);
 
-    // استخراج الناجحين فقط من الشهر المختار حسب تاريخ النجاح اليدوي وبنفس ترتيب قائمة التلامذ
+    // استخراج الناجحين من الصنف B فقط في الشهر المختار وترتيبهم تنازلياً حسب تاريخ النجاح (الأحدث يطلع اللول)
     const { autoPassedFromDetailedResults, passedMonthKeys } = useMemo(() => {
         const monthKeysSet = new Set<string>();
         if (!Array.isArray(students) || students.length === 0) {
@@ -363,6 +387,9 @@ export default function TrainingRegisterPrint({
 
         const passed: TheoryFormData[] = [];
         for (const student of students) {
+            const rawLicense = student?.license_type || student?.licenseType || 'B';
+            if (!isCategoryB(rawLicense)) continue;
+
             const fullName = `${student.first_name || student.firstName || ''} ${student.last_name || student.lastName || ''}`
                 .replace(/\s+/g, ' ')
                 .trim()
@@ -375,41 +402,67 @@ export default function TrainingRegisterPrint({
             );
 
             const passedInfo = getPassedSessionInfo(student, matchedResult);
-            if (!passedInfo.isPassed) continue;
+            const effectivePassedDate =
+                passedInfo.passedDate ||
+                (student?.sessionPassedDate ? String(student.sessionPassedDate).split('T')[0].trim() : '');
 
-            const ym = parseYearMonth(passedInfo.passedDate);
+            const hasValidPass = passedInfo.isPassed || Boolean(student?.sessionPassed && effectivePassedDate);
+            if (!hasValidPass || !effectivePassedDate) continue;
+
+            const ym = parseYearMonth(effectivePassedDate);
             if (!ym || ym.year !== targetYear || ym.month !== targetMonth) {
                 continue;
             }
 
             const mapped = mapStudentToCandidate(student, profile, matchedResult);
+            if (!mapped.sessionPassedDate) {
+                mapped.sessionPassedDate = effectivePassedDate;
+            }
+
             const key = getCandidateKey(mapped);
             monthKeysSet.add(key);
 
-            if (!printedKeys.includes(key)) {
+            if (!printedKeys.includes(key) && !sessionRemovedKeys.includes(key)) {
                 passed.push(mapped);
             }
         }
+
+        passed.sort((a, b) => toPassedTimestamp(b.sessionPassedDate) - toPassedTimestamp(a.sessionPassedDate));
 
         return {
             autoPassedFromDetailedResults: passed.slice(0, MAX_ROWS_PER_PAGE),
             passedMonthKeys: monthKeysSet,
         };
-    }, [students, examResults, profile, targetYear, targetMonth, printedKeys]);
+    }, [students, examResults, profile, targetYear, targetMonth, printedKeys, sessionRemovedKeys]);
+
+    const handleCloseModal = () => {
+        setSessionRemovedKeys([]);
+        if (typeof window !== 'undefined') {
+            try {
+                window.localStorage.removeItem(sessionRemovedStorageKey);
+            } catch (err) {
+                console.error('Error clearing session removed training register keys on close:', err);
+            }
+        }
+        onClose();
+    };
 
     if (!isOpen) return null;
 
     const fallbackPassedCandidates = [
         ...(candidates || []),
         ...(activeCandidate ? [activeCandidate] : []),
-    ].filter((item) => {
-        if (!item) return false;
-        const key = getCandidateKey(item);
-        if (printedKeys.includes(key)) return false;
-        if (passedMonthKeys.has(key)) return true;
-        const ym = parseYearMonth(item.sessionPassedDate);
-        return Boolean(ym && ym.year === targetYear && ym.month === targetMonth);
-    });
+    ]
+        .filter((item) => {
+            if (!item) return false;
+            if (!isCategoryB(item.licenseType)) return false;
+            const key = getCandidateKey(item);
+            if (printedKeys.includes(key) || sessionRemovedKeys.includes(key)) return false;
+            if (passedMonthKeys.has(key)) return true;
+            const ym = parseYearMonth(item.sessionPassedDate);
+            return Boolean(ym && ym.year === targetYear && ym.month === targetMonth);
+        })
+        .sort((a, b) => toPassedTimestamp(b.sessionPassedDate) - toPassedTimestamp(a.sessionPassedDate));
 
     const baseRows = (
         autoPassedFromDetailedResults.length > 0
@@ -417,26 +470,25 @@ export default function TrainingRegisterPrint({
             : fallbackPassedCandidates
     ).slice(0, MAX_ROWS_PER_PAGE);
 
-    const sourceRows = (restoredBatch.length > 0 ? restoredBatch : baseRows).slice(0, MAX_ROWS_PER_PAGE);
+    const sourceRows = (restoredBatch.length > 0 ? restoredBatch : baseRows)
+        .filter((item) => isCategoryB(item?.licenseType) && !sessionRemovedKeys.includes(getCandidateKey(item)))
+        .sort((a, b) => toPassedTimestamp(b.sessionPassedDate) - toPassedTimestamp(a.sessionPassedDate))
+        .slice(0, MAX_ROWS_PER_PAGE);
 
     const handleRemoveCandidateRow = (item: TheoryFormData) => {
         const key = getCandidateKey(item);
         if (!key) return;
 
-        const nextPrinted = Array.from(new Set([...printedKeys, key]));
-        setPrintedKeys(nextPrinted);
+        const nextSessionRemoved = Array.from(new Set([...sessionRemovedKeys, key]));
+        setSessionRemovedKeys(nextSessionRemoved);
 
         const nextRestored = restoredBatch.filter((entry) => getCandidateKey(entry) !== key);
         setRestoredBatch(nextRestored);
 
-        const nextLastBatch = lastPrintedBatch.filter((entry) => getCandidateKey(entry) !== key);
-        setLastPrintedBatch(nextLastBatch);
-
         try {
-            window.localStorage.setItem(printedStorageKey, JSON.stringify(nextPrinted));
-            window.localStorage.setItem(lastPrintedBatchKey, JSON.stringify(nextLastBatch));
+            window.localStorage.setItem(sessionRemovedStorageKey, JSON.stringify(nextSessionRemoved));
         } catch (err) {
-            console.error('Error removing candidate from training register:', err);
+            console.error('Error temporarily removing candidate from training register:', err);
         }
     };
 
@@ -446,22 +498,31 @@ export default function TrainingRegisterPrint({
                 ? lastPrintedBatch
                 : readStoredBatch(lastPrintedBatchKey);
 
-        if (!Array.isArray(storedBatch) || storedBatch.length === 0) {
+        const validBatch = (Array.isArray(storedBatch) ? storedBatch : []).filter((c) =>
+            isCategoryB(c?.licenseType)
+        );
+
+        if (validBatch.length === 0) {
             if (typeof window !== 'undefined') {
                 window.alert('لا توجد دفعة سابقة محفوظة بعد (تُحفظ تلقائياً عند طباعة 5/5).');
             }
             return;
         }
 
-        const batchKeys = storedBatch.map((entry) => getCandidateKey(entry)).filter(Boolean);
+        const batchKeys = validBatch.map((entry) => getCandidateKey(entry)).filter(Boolean);
         const nextPrinted = printedKeys.filter((k) => !batchKeys.includes(k));
-        const restoredSlice = storedBatch.slice(0, MAX_ROWS_PER_PAGE);
+        const nextSessionRemoved = sessionRemovedKeys.filter((k) => !batchKeys.includes(k));
+        const restoredSlice = [...validBatch]
+            .sort((a, b) => toPassedTimestamp(b.sessionPassedDate) - toPassedTimestamp(a.sessionPassedDate))
+            .slice(0, MAX_ROWS_PER_PAGE);
 
         setPrintedKeys(nextPrinted);
+        setSessionRemovedKeys(nextSessionRemoved);
         setRestoredBatch(restoredSlice);
 
         try {
             window.localStorage.setItem(printedStorageKey, JSON.stringify(nextPrinted));
+            window.localStorage.removeItem(sessionRemovedStorageKey);
         } catch (err) {
             console.error('Error restoring previous training register batch:', err);
         }
@@ -478,10 +539,12 @@ export default function TrainingRegisterPrint({
             const nextPrinted = Array.from(new Set([...printedKeys, ...keysToArchive]));
             setLastPrintedBatch(printedBatchItems);
             setRestoredBatch([]);
+            setSessionRemovedKeys([]);
             setPrintedKeys(nextPrinted);
             try {
                 window.localStorage.setItem(lastPrintedBatchKey, JSON.stringify(printedBatchItems));
                 window.localStorage.setItem(printedStorageKey, JSON.stringify(nextPrinted));
+                window.localStorage.removeItem(sessionRemovedStorageKey);
             } catch (err) {
                 console.error('Error archiving printed training register rows:', err);
             }
@@ -564,7 +627,7 @@ export default function TrainingRegisterPrint({
                                 '';
                             const startDate = formatDateSlash(item?.registrationDate);
                             const endDate = formatDateSlash(item?.trainingEndDate);
-                            const category = item?.licenseType || profile.category;
+                            const category = item ? 'B' : '';
                             const lang = item?.examLanguage || item?.language || profile.defaultLanguage;
                             const tHours = item?.theoryHours ?? profile.theoryHours;
                             const pHours = item?.practicalHours ?? profile.practicalHours;
@@ -593,17 +656,17 @@ export default function TrainingRegisterPrint({
                                         {category}
                                     </td>
                                     <td className="border border-black px-1 font-black text-black text-[12px]">
-                                        {lang}
+                                        {item ? lang : ''}
                                     </td>
                                     <td className="border border-black px-1.5 font-black text-black text-[12px] leading-[1.35]">
                                         <div>{profile.instructorName}</div>
                                         <div dir="ltr">{profile.instructorLicense}</div>
                                     </td>
                                     <td className="border border-black px-1 font-black text-black text-[14px]">
-                                        {tHours}
+                                        {item ? tHours : ''}
                                     </td>
                                     <td className="border border-black px-1 font-black text-black text-[14px]">
-                                        {pHours}
+                                        {item ? pHours : ''}
                                     </td>
                                     <td className="border border-black px-1.5 font-black text-black text-[12px] whitespace-nowrap" dir="ltr">
                                         {profile.vehiclePlate}
@@ -614,7 +677,7 @@ export default function TrainingRegisterPrint({
                                                 <button
                                                     type="button"
                                                     onClick={() => handleRemoveCandidateRow(item)}
-                                                    title={`حذف ${fullName || 'التلميذ'} من السجل`}
+                                                    title={`إزالة ${fullName || 'التلميذ'} من السجل`}
                                                     className="inline-flex items-center justify-center p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 transition-colors cursor-pointer"
                                                 >
                                                     <Trash2 size={14} />
@@ -637,7 +700,7 @@ export default function TrainingRegisterPrint({
                 <div className="bg-white w-full max-w-[1120px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[95vh] flex flex-col">
                     <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs sm:text-sm font-black text-slate-800">
-                            سجل شهادة التكوين النظري والتطبيقي ({MONTH_NAMES_AR[targetMonth]} {targetYear}) — {profile.label} (A4 أفقي)
+                            سجل شهادة التكوين النظري والتطبيقي — صنف B ({MONTH_NAMES_AR[targetMonth]} {targetYear}) — {profile.label} (A4 أفقي) ({sourceRows.length}/{MAX_ROWS_PER_PAGE})
                         </span>
 
                         <div className="flex items-center gap-2">
@@ -660,7 +723,7 @@ export default function TrainingRegisterPrint({
                             </button>
                             <button
                                 type="button"
-                                onClick={onClose}
+                                onClick={handleCloseModal}
                                 className="p-2 rounded-xl bg-slate-200/70 hover:bg-rose-100 hover:text-rose-600 text-slate-700 cursor-pointer"
                             >
                                 <X size={18} />
