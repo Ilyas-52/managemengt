@@ -25,6 +25,11 @@ const MONTH_NAMES_AR = [
     'يوليوز', 'غشت', 'شتنبر', 'أكتوبر', 'نوفمبر', 'دجنبر',
 ];
 
+const isCategoryB = (rawType?: string | null): boolean => {
+    const normalized = String(rawType || 'B').trim().toUpperCase();
+    return !normalized || normalized === 'B';
+};
+
 const formatDateSlash = (val?: string | null) => {
     if (!val) return '';
     const clean = String(val).split('T')[0];
@@ -51,6 +56,17 @@ const parseYearMonth = (rawDate?: string | null): { year: number; month: number 
         year: parsed.getFullYear(),
         month: parsed.getMonth(),
     };
+};
+
+const toPassedTimestamp = (rawDate?: string | null): number => {
+    if (!rawDate) return 0;
+    const clean = String(rawDate).split('T')[0].trim();
+    const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+    if (isoMatch) {
+        return new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]), 12, 0, 0).getTime();
+    }
+    const parsed = new Date(rawDate);
+    return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
 };
 
 const getPassedSessionInfo = (
@@ -121,6 +137,14 @@ const normalizeCandidateFromStudent = (
         ''
     ).trim();
 
+    const resolvedPassedDate =
+        passedInfo.passedDate ||
+        (student?.sessionPassedDate ? String(student.sessionPassedDate).split('T')[0].trim() : '');
+
+    const resolvedSessionPassed =
+        passedInfo.sessionLabel ||
+        (student?.sessionPassed ? String(student.sessionPassed).trim() : '');
+
     return {
         id: student.id,
         firstName: student.first_name || student.firstName || '',
@@ -148,7 +172,7 @@ const normalizeCandidateFromStudent = (
         t4_medical: student.t4_medical_paid ?? student.t4_medical ?? '',
         t5_medical: student.t5_medical_paid ?? student.t5_medical ?? '',
         t6_medical: student.t6_medical_paid ?? student.t6_medical ?? '',
-        licenseType: student.license_type || student.licenseType || 'B',
+        licenseType: 'B',
         birthDate: card.birthDate || student.birth_date || student.birthDate || '',
         birthPlace: card.birthPlace || student.birth_place || student.birthPlace || '',
         cin: card.cin || student.cin || '',
@@ -166,8 +190,8 @@ const normalizeCandidateFromStudent = (
             student.extension_permit_number ||
             student.extensionPermitNumber ||
             '',
-        sessionPassed: passedInfo.sessionLabel,
-        sessionPassedDate: passedInfo.passedDate,
+        sessionPassed: resolvedSessionPassed,
+        sessionPassedDate: resolvedPassedDate,
     };
 };
 
@@ -187,6 +211,7 @@ const isItemInSelectedMonth = (
     targetMonth: number
 ) => {
     if (!item) return false;
+    if (!isCategoryB(item.licenseType)) return false;
     const rawDate = item.sessionPassedDate;
     const ym = parseYearMonth(rawDate);
     if (!ym) return false;
@@ -200,12 +225,24 @@ const readStoredCandidates = (key: string): TheoryFormData[] => {
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-            return parsed.slice(0, MAX_ROWS_PER_PAGE);
+            return parsed.filter((c) => isCategoryB(c?.licenseType)).slice(0, MAX_ROWS_PER_PAGE);
         }
     } catch (err) {
         console.error('Error reading confirmed register book rows:', err);
     }
     return [];
+};
+
+const readStoredStringArray = (key: string): string[] => {
+    if (typeof window === 'undefined') return [];
+    try {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+        return [];
+    }
 };
 
 export default function RegisterBookPrint({
@@ -220,24 +257,19 @@ export default function RegisterBookPrint({
     reportDate,
 }: RegisterBookPrintProps) {
     const safeAgenceId = agenceId && String(agenceId).trim() !== '' ? String(agenceId) : 'default';
-    const storageKey = `register_book_confirmed_${safeAgenceId}`;
-    const printedStorageKey = `register_book_printed_${safeAgenceId}`;
-    const lastPrintedBatchKey = `register_book_last_batch_${safeAgenceId}`;
+    const storageKey = `register_book_confirmed_b_${safeAgenceId}`;
+    const printedStorageKey = `register_book_printed_b_${safeAgenceId}`;
+    const sessionRemovedStorageKey = `register_book_session_removed_b_${safeAgenceId}`;
+    const lastPrintedBatchKey = `register_book_last_batch_b_${safeAgenceId}`;
 
     const [mounted, setMounted] = useState(false);
     const [confirmedList, setConfirmedList] = useState<TheoryFormData[]>(() =>
         readStoredCandidates(storageKey)
     );
-    const [dismissedAutoKeys, setDismissedAutoKeys] = useState<string[]>(() => {
-        if (typeof window === 'undefined') return [];
-        try {
-            const raw = window.localStorage.getItem(printedStorageKey);
-            const parsed = raw ? JSON.parse(raw) : [];
-            return Array.isArray(parsed) ? parsed : [];
-        } catch {
-            return [];
-        }
-    });
+    const [dismissedAutoKeys, setDismissedAutoKeys] = useState<string[]>(() =>
+        readStoredStringArray(printedStorageKey)
+    );
+    const [sessionRemovedKeys, setSessionRemovedKeys] = useState<string[]>([]);
     const [lastPrintedBatch, setLastPrintedBatch] = useState<TheoryFormData[]>(() =>
         readStoredCandidates(lastPrintedBatchKey)
     );
@@ -256,16 +288,11 @@ export default function RegisterBookPrint({
         const loaded = readStoredCandidates(storageKey);
         setConfirmedList(loaded);
         setLastPrintedBatch(readStoredCandidates(lastPrintedBatchKey));
-        try {
-            const rawPrinted = window.localStorage.getItem(printedStorageKey);
-            const parsedPrinted = rawPrinted ? JSON.parse(rawPrinted) : [];
-            setDismissedAutoKeys(Array.isArray(parsedPrinted) ? parsedPrinted : []);
-        } catch {
-            setDismissedAutoKeys([]);
-        }
+        setDismissedAutoKeys(readStoredStringArray(printedStorageKey));
+        setSessionRemovedKeys(readStoredStringArray(sessionRemovedStorageKey));
         hydratedKeyRef.current = storageKey;
         onConfirmedCountChange?.(loaded.length);
-    }, [storageKey, printedStorageKey, lastPrintedBatchKey, onConfirmedCountChange]);
+    }, [storageKey, printedStorageKey, sessionRemovedStorageKey, lastPrintedBatchKey, onConfirmedCountChange]);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -288,7 +315,16 @@ export default function RegisterBookPrint({
         }
     }, [dismissedAutoKeys, printedStorageKey, storageKey]);
 
-    // استخراج الناجحين فقط من الشهر المختار حسب تاريخ النجاح اليدوي وبنفس ترتيب قائمة التلامذ
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        if (hydratedKeyRef.current !== storageKey) return;
+        try {
+            window.localStorage.setItem(sessionRemovedStorageKey, JSON.stringify(sessionRemovedKeys));
+        } catch (err) {
+            console.error('Error saving session removed register book keys:', err);
+        }
+    }, [sessionRemovedKeys, sessionRemovedStorageKey, storageKey]);
+
     const { autoPassedCandidates, allPassedMonthKeys } = useMemo(() => {
         const monthPassedSet = new Set<string>();
         if (!Array.isArray(students) || students.length === 0) {
@@ -304,6 +340,9 @@ export default function RegisterBookPrint({
 
         const list: TheoryFormData[] = [];
         for (const student of students) {
+            const rawLicense = student?.license_type || student?.licenseType || 'B';
+            if (!isCategoryB(rawLicense)) continue;
+
             const fullName = `${student.first_name || student.firstName || ''} ${student.last_name || student.lastName || ''}`
                 .replace(/\s+/g, ' ')
                 .trim()
@@ -319,27 +358,41 @@ export default function RegisterBookPrint({
             });
 
             const passedInfo = getPassedSessionInfo(student, matchedResult);
-            if (!passedInfo.isPassed) continue;
+            const effectivePassedDate =
+                passedInfo.passedDate ||
+                (student?.sessionPassedDate ? String(student.sessionPassedDate).split('T')[0].trim() : '');
 
-            const ym = parseYearMonth(passedInfo.passedDate);
+            const hasValidPass = passedInfo.isPassed || Boolean(student?.sessionPassed && effectivePassedDate);
+            if (!hasValidPass || !effectivePassedDate) continue;
+
+            const ym = parseYearMonth(effectivePassedDate);
             if (!ym || ym.year !== targetYear || ym.month !== targetMonth) {
                 continue;
             }
 
             const candidate = normalizeCandidateFromStudent(student, matchedResult);
+            if (!candidate.sessionPassedDate) {
+                candidate.sessionPassedDate = effectivePassedDate;
+            }
+            if (!candidate.sessionPassed) {
+                candidate.sessionPassed = passedInfo.sessionLabel || String(student?.sessionPassed || 'الدورة 01');
+            }
+
             const key = getCandidateKey(candidate);
             monthPassedSet.add(key);
 
-            if (!dismissedAutoKeys.includes(key)) {
+            if (!dismissedAutoKeys.includes(key) && !sessionRemovedKeys.includes(key)) {
                 list.push(candidate);
             }
         }
+
+        list.sort((a, b) => toPassedTimestamp(b.sessionPassedDate) - toPassedTimestamp(a.sessionPassedDate));
 
         return {
             autoPassedCandidates: list.slice(0, MAX_ROWS_PER_PAGE),
             allPassedMonthKeys: monthPassedSet,
         };
-    }, [students, examResults, targetYear, targetMonth, dismissedAutoKeys]);
+    }, [students, examResults, targetYear, targetMonth, dismissedAutoKeys, sessionRemovedKeys]);
 
     const mergedActiveList = useMemo(() => {
         const result: Array<{ item: TheoryFormData; isConfirmed: boolean; confirmedIdx: number | null }> = [];
@@ -347,8 +400,9 @@ export default function RegisterBookPrint({
 
         for (const autoItem of autoPassedCandidates) {
             if (result.length >= MAX_ROWS_PER_PAGE) break;
+            if (!isCategoryB(autoItem.licenseType)) continue;
             const k = getCandidateKey(autoItem);
-            if (!seen.has(k) && !dismissedAutoKeys.includes(k)) {
+            if (!seen.has(k) && !dismissedAutoKeys.includes(k) && !sessionRemovedKeys.includes(k)) {
                 seen.add(k);
                 result.push({ item: autoItem, isConfirmed: true, confirmedIdx: null });
             }
@@ -356,10 +410,12 @@ export default function RegisterBookPrint({
 
         confirmedList.forEach((confItem, idx) => {
             if (result.length >= MAX_ROWS_PER_PAGE) return;
+            if (!isCategoryB(confItem.licenseType)) return;
             const k = getCandidateKey(confItem);
             if (
                 !seen.has(k) &&
                 !dismissedAutoKeys.includes(k) &&
+                !sessionRemovedKeys.includes(k) &&
                 (allPassedMonthKeys.has(k) || isItemInSelectedMonth(confItem, targetYear, targetMonth))
             ) {
                 seen.add(k);
@@ -367,16 +423,42 @@ export default function RegisterBookPrint({
             }
         });
 
-        return result;
-    }, [autoPassedCandidates, confirmedList, dismissedAutoKeys, allPassedMonthKeys, targetYear, targetMonth]);
+        result.sort(
+            (a, b) => toPassedTimestamp(b.item.sessionPassedDate) - toPassedTimestamp(a.item.sessionPassedDate)
+        );
+
+        return result.slice(0, MAX_ROWS_PER_PAGE);
+    }, [
+        autoPassedCandidates,
+        confirmedList,
+        dismissedAutoKeys,
+        sessionRemovedKeys,
+        allPassedMonthKeys,
+        targetYear,
+        targetMonth,
+    ]);
+
+    const handleCloseModal = () => {
+        setSessionRemovedKeys([]);
+        if (typeof window !== 'undefined') {
+            try {
+                window.localStorage.removeItem(sessionRemovedStorageKey);
+            } catch (err) {
+                console.error('Error clearing session removed keys on close:', err);
+            }
+        }
+        onClose();
+    };
 
     if (!isOpen) return null;
 
     const currentKey = getCandidateKey(currentCandidate);
     const isCurrentValidMonthPassed = Boolean(
         currentCandidate &&
+        isCategoryB(currentCandidate.licenseType) &&
         (allPassedMonthKeys.has(currentKey) || isItemInSelectedMonth(currentCandidate, targetYear, targetMonth)) &&
-        !dismissedAutoKeys.includes(currentKey)
+        !dismissedAutoKeys.includes(currentKey) &&
+        !sessionRemovedKeys.includes(currentKey)
     );
 
     const isCurrentAlreadyPresent = isCurrentValidMonthPassed
@@ -405,12 +487,14 @@ export default function RegisterBookPrint({
     });
 
     const handleConfirmCandidate = () => {
-        if (!previewCandidate) return;
+        if (!previewCandidate || !isCategoryB(previewCandidate.licenseType)) return;
         setConfirmedList((prev) => {
             if (prev.length >= MAX_ROWS_PER_PAGE) return prev;
             const exists = prev.some((c) => getCandidateKey(c) === getCandidateKey(previewCandidate));
             if (exists) return prev;
-            const next = [...prev, { ...previewCandidate }];
+            const next = [...prev, { ...previewCandidate, licenseType: 'B' }]
+                .sort((a, b) => toPassedTimestamp(b.sessionPassedDate) - toPassedTimestamp(a.sessionPassedDate))
+                .slice(0, MAX_ROWS_PER_PAGE);
             try {
                 window.localStorage.setItem(storageKey, JSON.stringify(next));
             } catch (err) {
@@ -426,21 +510,29 @@ export default function RegisterBookPrint({
                 ? lastPrintedBatch
                 : readStoredCandidates(lastPrintedBatchKey);
 
-        if (!Array.isArray(storedBatch) || storedBatch.length === 0) {
+        const validBatch = (Array.isArray(storedBatch) ? storedBatch : []).filter((c) =>
+            isCategoryB(c?.licenseType)
+        );
+
+        if (validBatch.length === 0) {
             if (typeof window !== 'undefined') {
                 window.alert('لا توجد دفعة سابقة محفوظة بعد (تُحفظ تلقائياً عند طباعة 5/5).');
             }
             return;
         }
 
-        const batchKeys = storedBatch.map((entry) => getCandidateKey(entry)).filter(Boolean);
-        const restoredSlice = storedBatch.slice(0, MAX_ROWS_PER_PAGE);
+        const batchKeys = validBatch.map((entry) => getCandidateKey(entry)).filter(Boolean);
+        const restoredSlice = [...validBatch]
+            .sort((a, b) => toPassedTimestamp(b.sessionPassedDate) - toPassedTimestamp(a.sessionPassedDate))
+            .slice(0, MAX_ROWS_PER_PAGE);
 
         setDismissedAutoKeys((prev) => prev.filter((k) => !batchKeys.includes(k)));
+        setSessionRemovedKeys((prev) => prev.filter((k) => !batchKeys.includes(k)));
         setConfirmedList(restoredSlice);
 
         try {
             window.localStorage.setItem(storageKey, JSON.stringify(restoredSlice));
+            window.localStorage.removeItem(sessionRemovedStorageKey);
         } catch (err) {
             console.error('Error restoring previous printed batch:', err);
         }
@@ -458,9 +550,11 @@ export default function RegisterBookPrint({
             setLastPrintedBatch(printedBatchItems);
             setDismissedAutoKeys((prev) => Array.from(new Set([...prev, ...keysToArchive])));
             setConfirmedList([]);
+            setSessionRemovedKeys([]);
             try {
                 window.localStorage.setItem(lastPrintedBatchKey, JSON.stringify(printedBatchItems));
                 window.localStorage.removeItem(storageKey);
+                window.localStorage.removeItem(sessionRemovedStorageKey);
             } catch (err) {
                 console.error('Error resetting register book after printing 5/5:', err);
             }
@@ -476,24 +570,28 @@ export default function RegisterBookPrint({
         if (!slot.item) return;
 
         const key = getCandidateKey(slot.item);
-        if (autoPassedCandidates.some((a) => getCandidateKey(a) === key)) {
-            setDismissedAutoKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+        if (key) {
+            setSessionRemovedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
         }
 
-        if (slot.isConfirmed && slot.confirmedIdx !== null) {
-            setConfirmedList((prev) => {
-                const next = prev.filter((_, i) => i !== slot.confirmedIdx);
-                try {
-                    window.localStorage.setItem(storageKey, JSON.stringify(next));
-                } catch (err) {
-                    console.error('Error updating storage after remove:', err);
+        setConfirmedList((prev) => {
+            const next = prev.filter((entry, i) => {
+                if (slot.isConfirmed && slot.confirmedIdx !== null) {
+                    return i !== slot.confirmedIdx;
                 }
-                return next;
+                return getCandidateKey(entry) !== key;
             });
-            return;
-        }
+            try {
+                window.localStorage.setItem(storageKey, JSON.stringify(next));
+            } catch (err) {
+                console.error('Error updating storage after remove:', err);
+            }
+            return next;
+        });
 
-        onClearCurrentCandidate?.();
+        if (getCandidateKey(currentCandidate) === key) {
+            onClearCurrentCandidate?.();
+        }
     };
 
     const renderEntryRow = (
@@ -504,7 +602,7 @@ export default function RegisterBookPrint({
         const fullName = item
             ? `${item.firstName || ''} ${item.lastName || ''}`.trim()
             : '';
-        const category = item?.licenseType || 'B';
+        const category = item ? 'B' : '';
         const hours = item?.theoryHours ?? 20;
 
         const unifiedNationalReg =
@@ -572,7 +670,7 @@ export default function RegisterBookPrint({
                         <div className="col-span-3 flex items-baseline gap-1">
                             <span className="shrink-0">الصنف:</span>
                             <span className="flex-1 font-black text-center border-b border-dotted border-slate-800 px-1 min-h-[18px]">
-                                {item ? category : ''}
+                                {category}
                             </span>
                         </div>
                         <div className="col-span-4 flex items-baseline gap-1">
@@ -647,7 +745,7 @@ export default function RegisterBookPrint({
                     <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                             <span className="text-xs sm:text-sm font-black text-slate-800">
-                                سجل المؤسسة ({MONTH_NAMES_AR[targetMonth]} {targetYear}) — A4 ({mergedActiveList.length}/{MAX_ROWS_PER_PAGE})
+                                سجل المؤسسة — صنف B ({MONTH_NAMES_AR[targetMonth]} {targetYear}) — A4 ({mergedActiveList.length}/{MAX_ROWS_PER_PAGE})
                             </span>
                         </div>
 
@@ -684,7 +782,7 @@ export default function RegisterBookPrint({
                             </button>
                             <button
                                 type="button"
-                                onClick={onClose}
+                                onClick={handleCloseModal}
                                 className="p-2 rounded-xl bg-slate-200/70 hover:bg-rose-100 hover:text-rose-600 text-slate-700 cursor-pointer"
                             >
                                 <X size={18} />

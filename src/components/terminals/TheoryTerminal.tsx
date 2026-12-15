@@ -95,9 +95,21 @@ export interface HeavyExamData {
   practical_result_2: 'admis' | 'echoue' | '';
 }
 
+const getTodayIsoDate = () => new Date().toISOString().split('T')[0];
+
+const cleanDateIso = (raw?: string | null): string => {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(str);
+  if (isoMatch) return isoMatch[1];
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toISOString().split('T')[0];
+};
+
 export function parseHeavyExamData(student: any): HeavyExamData {
   const defaultData: HeavyExamData = {
-    theory_date: student.exam_date || '',
+    theory_date: cleanDateIso(student.exam_date),
     theory_result: '',
     theory_result_2: '',
     practical_date: '',
@@ -110,10 +122,10 @@ export function parseHeavyExamData(student: any): HeavyExamData {
     try {
       const parsed = JSON.parse(match[1]);
       return {
-        theory_date: parsed.theory_date || student.exam_date || '',
+        theory_date: cleanDateIso(parsed.theory_date || student.exam_date),
         theory_result: parsed.theory_result || '',
         theory_result_2: parsed.theory_result_2 || '',
-        practical_date: parsed.practical_date || '',
+        practical_date: cleanDateIso(parsed.practical_date),
         practical_result: parsed.practical_result || '',
         practical_result_2: parsed.practical_result_2 || ''
       };
@@ -199,17 +211,20 @@ const resolveUnifiedWebRef = (source: any, card: any = {}) => {
   ).trim();
 };
 
-const extractPassedInfoFromExamResult = (res: any): { sessionPassed: string; sessionPassedDate: string } => {
-  if (!res || typeof res !== 'object') {
-    return { sessionPassed: '', sessionPassedDate: '' };
-  }
+const extractPassedInfoFromExamResult = (res: any, student?: any): { sessionPassed: string; sessionPassedDate: string } => {
+  const parsedHeavy = student ? parseHeavyExamData(student) : null;
 
-  const passT1 = res.theory_result === 'admis';
-  const failT1 = res.theory_result === 'echoue';
-  const passT2 = res.theory_result_2 === 'admis';
-  const passP1 = res.practical_result === 'admis';
-  const failP1 = res.practical_result === 'echoue';
-  const passP2 = res.practical_result_2 === 'admis';
+  const theoryRes1 = res?.theory_result || parsedHeavy?.theory_result || '';
+  const theoryRes2 = res?.theory_result_2 || parsedHeavy?.theory_result_2 || '';
+  const practicalRes1 = res?.practical_result || parsedHeavy?.practical_result || '';
+  const practicalRes2 = res?.practical_result_2 || parsedHeavy?.practical_result_2 || '';
+
+  const passT1 = theoryRes1 === 'admis';
+  const failT1 = theoryRes1 === 'echoue';
+  const passT2 = theoryRes2 === 'admis';
+  const passP1 = practicalRes1 === 'admis';
+  const failP1 = practicalRes1 === 'echoue';
+  const passP2 = practicalRes2 === 'admis';
 
   const isAdmis =
     (passT1 && passP1) ||
@@ -221,10 +236,15 @@ const extractPassedInfoFromExamResult = (res: any): { sessionPassed: string; ses
   }
 
   const sessionPassed = passT1 && passP1 ? 'الدورة 01' : 'الدورة 02';
-  const rawSuccessDate = res.success_date;
-  const sessionPassedDate = rawSuccessDate ? String(rawSuccessDate).split('T')[0].trim() : '';
+  const passedDate =
+    cleanDateIso(res?.success_date) ||
+    cleanDateIso(parsedHeavy?.practical_date) ||
+    cleanDateIso(parsedHeavy?.theory_date) ||
+    cleanDateIso(res?.updated_at) ||
+    cleanDateIso(student?.exam_date) ||
+    getTodayIsoDate();
 
-  return { sessionPassed, sessionPassedDate };
+  return { sessionPassed, sessionPassedDate: passedDate };
 };
 
 function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: string) {
@@ -310,7 +330,7 @@ function StudentExamCard({
         theory_date: theoryDate,
         theory_result: theoryResult,
         theory_result_2: theoryResult2,
-        practical_date: practicalDate,
+        practical_date: practicalDate || (theoryResult === 'admis' || theoryResult2 === 'admis' ? getTodayIsoDate() : ''),
         practical_result: practicalResult,
         practical_result_2: practicalResult2
       });
@@ -344,8 +364,14 @@ function StudentExamCard({
       if (value !== 'echoue') {
         setPracticalResult2('');
       }
+      if (value === 'admis' && !practicalDate) {
+        setPracticalDate(getTodayIsoDate());
+      }
     } else if (field === 'practical_result_2') {
       setPracticalResult2(value);
+      if (value === 'admis' && !practicalDate) {
+        setPracticalDate(getTodayIsoDate());
+      }
     } else if (field === 'theory_date') {
       setTheoryDate(value);
     } else if (field === 'practical_date') {
@@ -374,7 +400,6 @@ function StudentExamCard({
   const isTheory2Passed = theoryResult2 === 'admis';
   const isTheory2Failed = theoryResult2 === 'echoue';
   const isEliminatedTheory = isTheory1Failed && isTheory2Failed;
-  const usedLifeInTheory = isTheory1Failed && isTheory2Passed;
 
   const isLocked = (field: string) => {
     if (savedFailures >= 2) return true;
@@ -551,13 +576,13 @@ function StudentExamCard({
                     </div>
                   </div>
 
-                  <div className={`space-y-3 ${(practicalResult !== 'echoue' || usedLifeInTheory) ? 'opacity-30' : ''}`}>
+                  <div className={`space-y-3 ${(practicalResult !== 'echoue' || (isTheory1Failed && isTheory2Passed)) ? 'opacity-30' : ''}`}>
                     <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 02</span>
                     <div className="flex gap-2">
                       <button
                         type="button"
                         onClick={() => handleLocalUpdate('practical_result_2', 'admis')}
-                        disabled={isLocked('practical_result_2') || practicalResult !== 'echoue' || usedLifeInTheory}
+                        disabled={isLocked('practical_result_2') || practicalResult !== 'echoue' || (isTheory1Failed && isTheory2Passed)}
                         className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${practicalResult2 === 'admis' ? 'bg-[#1dbf73] border-[#1dbf73] text-white' : 'bg-white border-slate-100 text-slate-300'
                           }`}
                       >
@@ -566,14 +591,14 @@ function StudentExamCard({
                       <button
                         type="button"
                         onClick={() => handleLocalUpdate('practical_result_2', 'echoue')}
-                        disabled={isLocked('practical_result_2') || practicalResult !== 'echoue' || usedLifeInTheory}
+                        disabled={isLocked('practical_result_2') || practicalResult !== 'echoue' || (isTheory1Failed && isTheory2Passed)}
                         className={`flex-1 h-12 rounded-2xl text-[11px] font-black border-2 transition-all ${practicalResult2 === 'echoue' ? 'bg-[#ef4444] border-[#ef4444] text-white' : 'bg-white border-slate-100 text-slate-300'
                           }`}
                       >
                         راسب
                       </button>
                     </div>
-                    {usedLifeInTheory && practicalResult === 'echoue' && (
+                    {(isTheory1Failed && isTheory2Passed) && practicalResult === 'echoue' && (
                       <p className="text-[9px] text-red-500 font-bold mt-1 text-center font-black">⚠️ مقصي نهائياً</p>
                     )}
                   </div>
@@ -753,7 +778,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isCandidateCardOpen, setIsCandidateCardOpen] = useState(false);
   const [isRegisterBookOpen, setIsRegisterBookOpen] = useState(false);
-  const [registerBookCandidates, setRegisterBookCandidates] = useState<TheoryFormData[]>([]);
+  const [registerBookCandidates] = useState<TheoryFormData[]>([]);
   const [selectedPrintType, setSelectedPrintType] = useState('B');
   const [isTrainingRegisterOpen, setIsTrainingRegisterOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(new Date());
@@ -770,6 +795,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     fuel_expenses: '',
   });
   const [fleetImages, setFleetImages] = useState<File[]>([]);
+
+  const normAgency = String(agenceName || '').trim().toLowerCase();
+  const isTazaghine = normAgency === 'tazaghine' || String(agenceName || '').includes('تازغين');
 
   const getEmptyFormData = (): TheoryFormData => ({
     firstName: '',
@@ -831,9 +859,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
   const fetchStudents = async () => {
     try {
-      const normAgency = String(agenceName || '').trim().toLowerCase();
       const isBoudinar = normAgency === 'boudinar';
-      const isTazaghine = normAgency === 'tazaghine' || String(agenceName || '').includes('تازغين');
 
       const truckQuery = isBoudinar
         ? supabase.from('truck_students').select('*').order('created_at', { ascending: false })
@@ -858,12 +884,13 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
       const normalStudents = (stRes.data || []).map((s: any) => ({
         ...s,
-        license_type: 'B',
+        license_type: s.license_type || 'B',
         agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || agenceName,
       }));
 
       const heavyStudents = (truckRes.data || []).map((s: any) => ({
         ...s,
+        license_type: s.license_type || (isTazaghine ? 'A' : 'C'),
         agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || '',
       }));
 
@@ -884,9 +911,6 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     fetchAgencies();
     fetchStudents();
 
-    const normAgency = String(agenceName || '').trim().toLowerCase();
-    const isTazaghine = normAgency === 'tazaghine' || String(agenceName || '').includes('تازغين');
-
     const channel = supabase.channel(`theory-sync-${agenceId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'students', filter: `agence_id=eq.${agenceId}` }, () => fetchStudents())
       .on(
@@ -906,7 +930,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [agenceId, agenceName]);
+  }, [agenceId, agenceName, isTazaghine]);
 
   const resetForm = () => {
     setSelectedStudentId(null);
@@ -922,7 +946,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     const s = students.find(st => String(st.id) === String(selectedStudentId));
     if (selectedStudentId && s) {
       const contractData = parseTrainingContractData(s);
-      const isHeavy = s.license_type && s.license_type !== 'B';
+      const isHeavy = Boolean(s.license_type && s.license_type !== 'B');
       const card = (!isHeavy && s.candidate_card && typeof s.candidate_card === 'object') ? s.candidate_card : {};
 
       const declVal = resolveUnifiedDeclRef(s, card);
@@ -934,7 +958,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         const rName = String(r.student_name || r.studentName || '').replace(/\s+/g, ' ').trim().toLowerCase();
         return sameId || (fullName && rName === fullName);
       });
-      const passedInfo = extractPassedInfoFromExamResult(matchedResult);
+      const passedInfo = extractPassedInfoFromExamResult(matchedResult, s);
 
       setFormData({
         id: s.id,
@@ -1165,6 +1189,39 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       .eq('id', studentId);
 
     if (error) throw error;
+
+    const isTheoryPassed = data.theory_result === 'admis' || data.theory_result_2 === 'admis';
+    const isPracticalPassed = data.practical_result === 'admis' || data.practical_result_2 === 'admis';
+    const isAdmis = isTheoryPassed && isPracticalPassed;
+    const passedDate = isAdmis
+      ? (cleanDateIso(data.practical_date) || cleanDateIso(data.theory_date) || getTodayIsoDate())
+      : null;
+
+    const fullName = `${target.first_name || ''} ${target.last_name || ''}`.replace(/\s+/g, ' ').trim();
+    const existingResult = examResults.find((r: any) => {
+      const sameId = r.student_id && String(r.student_id) === String(target.id);
+      const rName = String(r.student_name || r.studentName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      return sameId || (fullName && rName === fullName.toLowerCase());
+    }) as any;
+
+    const examPayload: Record<string, any> = {
+      agence_id: target.agence_id || agenceId,
+      student_id: target.id,
+      student_name: fullName,
+      theory_result: data.theory_result || null,
+      theory_result_2: data.theory_result_2 || null,
+      practical_result: data.practical_result || null,
+      practical_result_2: data.practical_result_2 || null,
+      success_date: passedDate || existingResult?.success_date || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (existingResult?.id) {
+      await supabase.from('exam_results').update(examPayload).eq('id', existingResult.id);
+    } else {
+      await supabase.from('exam_results').insert([examPayload]);
+    }
+
     await fetchStudents();
   };
 
@@ -1286,6 +1343,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     return students
       .filter((s) => s.license_type && s.license_type !== 'B')
       .filter((s) => {
+        if (isTazaghine && String(s.license_type || '').toUpperCase() === 'A') {
+          return true;
+        }
         if (agenceId && s.agence_id) {
           return String(s.agence_id) === String(agenceId);
         }
@@ -1302,7 +1362,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         );
       })
       .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime());
-  }, [students, examSearchTerm, agenceId, agenceName]);
+  }, [students, examSearchTerm, agenceId, agenceName, isTazaghine]);
 
   const selectedMonthStudentsForPrint = useMemo(() => {
     const targetYear = selectedDate.getFullYear();
@@ -1342,33 +1402,14 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         return sameId || (fullName && rName === fullName);
       });
 
-      if (!matched) continue;
+      const passedInfo = extractPassedInfoFromExamResult(matched, student);
+      if (!passedInfo.sessionPassed || !passedInfo.sessionPassedDate) continue;
 
-      const rawSuccessDate = (matched as any).success_date;
-      if (!rawSuccessDate) continue;
-
-      const parsedSuccessDate = new Date(rawSuccessDate);
+      const parsedSuccessDate = new Date(`${passedInfo.sessionPassedDate}T12:00:00`);
       if (Number.isNaN(parsedSuccessDate.getTime())) continue;
       if (parsedSuccessDate.getFullYear() !== targetYear || parsedSuccessDate.getMonth() !== targetMonth) {
         continue;
       }
-
-      const passT1 = matched.theory_result === 'admis';
-      const failT1 = matched.theory_result === 'echoue';
-      const passT2 = matched.theory_result_2 === 'admis';
-      const passP1 = matched.practical_result === 'admis';
-      const failP1 = matched.practical_result === 'echoue';
-      const passP2 = matched.practical_result_2 === 'admis';
-
-      const isAdmis =
-        (passT1 && passP1) ||
-        (failT1 && passT2 && passP1) ||
-        (passT1 && failP1 && passP2);
-
-      if (!isAdmis) continue;
-
-      const sessionPassed = passT1 && passP1 ? 'الدورة 01' : 'الدورة 02';
-      const sessionPassedDate = String(rawSuccessDate).split('T')[0].trim();
 
       const isHeavy = Boolean(student.license_type && student.license_type !== 'B');
       const card = !isHeavy && student.candidate_card && typeof student.candidate_card === 'object'
@@ -1438,8 +1479,8 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         extensionPermitDate: card.extensionPermitDate || (student as any).extension_permit_date || '',
         extensionPermitCategory: card.extensionPermitCategory || (student as any).extension_permit_category || '',
         trainingEndDate: card.trainingEndDate || (student as any).training_end_date || '',
-        sessionPassed,
-        sessionPassedDate,
+        sessionPassed: passedInfo.sessionPassed,
+        sessionPassedDate: passedInfo.sessionPassedDate,
       });
     }
 
