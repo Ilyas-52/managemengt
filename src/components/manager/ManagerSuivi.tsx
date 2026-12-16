@@ -1,6 +1,6 @@
 'use client';
 import { useState, useMemo } from 'react';
-import { Activity, Printer, CheckCircle2, UserCircle, Flame, UserX, Users } from 'lucide-react';
+import { Activity, Printer, CheckCircle2, UserCircle, Flame, UserX, Users, Trash2, RotateCcw } from 'lucide-react';
 
 import { Student, AttendanceRecord, Agency } from '@/types/dashboard';
 
@@ -86,16 +86,19 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
     void instructorName;
     const baseLessons = 12;
     const [activityFilter, setActivityFilter] = useState<ActivityFilterMode>('all');
+    const [removedTableStudentIds, setRemovedTableStudentIds] = useState<string[]>([]);
+    const [showRemovedTray, setShowRemovedTray] = useState(false);
 
-    // 🚀 مسمار الفرز الفوري: عزل التلاميذ النشيطين وطرد أي واحد مؤرشف (archived)
+    // 🚀 مسمار الفرز الفوري: عزل التلاميذ النشيطين وطرد أي واحد مؤرشف (archived) أو محذوف من هذا العرض
     const activeStudents = useMemo(() => {
         return students.filter(student => {
             // كيتأكد من كاع صيغ الأرشفة الممكنة (status أو is_archived أو archived)
             const isArchivedStatus = student.status === 'archived';
             const isArchivedBool = (student as any).is_archived === true || (student as any).archived === true;
-            return !isArchivedStatus && !isArchivedBool;
+            const isRemovedFromView = removedTableStudentIds.includes(String(student.id));
+            return !isArchivedStatus && !isArchivedBool && !isRemovedFromView;
         });
-    }, [students]);
+    }, [students, removedTableStudentIds]);
 
     const weeklyActiveStudents = useMemo(() => {
         return activeStudents.filter(student => {
@@ -117,6 +120,30 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         if (activityFilter === 'inactive') return weeklyInactiveStudents;
         return activeStudents;
     }, [activityFilter, activeStudents, weeklyActiveStudents, weeklyInactiveStudents]);
+
+    // 📋 التلاميذ المعروضون في الطابلو (نفس القائمة المفلترة بعد الحذف من الكل والنشيطين وغير النشيطين)
+    const tableStudents = displayedStudents;
+
+    // 🗂️ التلاميذ المحذوفون من الطابلو لإمكانية إرجاعهم
+    const removedTableStudents = useMemo(() => {
+        return students.filter(student => {
+            const isArchivedStatus = student.status === 'archived';
+            const isArchivedBool = (student as any).is_archived === true || (student as any).archived === true;
+            return !isArchivedStatus && !isArchivedBool && removedTableStudentIds.includes(String(student.id));
+        });
+    }, [students, removedTableStudentIds]);
+
+    const handleRemoveFromTable = (studentId: string | number) => {
+        setRemovedTableStudentIds(prev => (prev.includes(String(studentId)) ? prev : [...prev, String(studentId)]));
+    };
+
+    const handleRestoreToTable = (studentId: string | number) => {
+        setRemovedTableStudentIds(prev => prev.filter(id => id !== String(studentId)));
+    };
+
+    const handleRestoreAllToTable = () => {
+        setRemovedTableStudentIds([]);
+    };
 
     const handleCycleToggle = () => {
         setActivityFilter(prev => {
@@ -315,11 +342,48 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                         </button>
                     </div>
 
+                    {removedTableStudents.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => setShowRemovedTray(prev => !prev)}
+                            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-amber-100 text-amber-900 border-2 border-slate-900 px-5 py-4 rounded-[22px] text-xs font-black shadow-sm hover:bg-amber-200 transition-all active:scale-95 cursor-pointer"
+                        >
+                            <RotateCcw size={16} />
+                            <span>المحذوفين من الجدول ({removedTableStudents.length})</span>
+                        </button>
+                    )}
+
                     <button onClick={handlePrint} className="w-full sm:w-auto flex items-center justify-center gap-2 bg-slate-900 text-white px-8 py-4 rounded-[22px] text-xs font-black shadow-xl hover:bg-black transition-all active:scale-95 border-none cursor-pointer">
                         <Printer size={18} /> استخراج PDF
                     </button>
                 </div>
             </div>
+
+            {showRemovedTray && removedTableStudents.length > 0 && (
+                <div className="bg-amber-50 border-2 border-slate-900 rounded-[28px] p-4 mx-3 sm:mx-0 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-black text-slate-900">تلاميذ محذوفون من الجدول:</span>
+                        {removedTableStudents.map(st => (
+                            <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => handleRestoreToTable(st.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:border-emerald-600 text-xs font-black text-slate-800 hover:text-emerald-700 transition-all cursor-pointer"
+                            >
+                                <RotateCcw size={13} />
+                                <span>{st.first_name} {st.last_name}</span>
+                            </button>
+                        ))}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleRestoreAllToTable}
+                        className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-black hover:bg-black transition-all cursor-pointer border-none"
+                    >
+                        إرجاع الكل للجدول
+                    </button>
+                </div>
+            )}
 
             {/* 📱 نسخة التليفون: Cards (شغالة دابا غي على displayedStudents) */}
             <div className="grid grid-cols-1 gap-4 sm:hidden px-3">
@@ -334,13 +398,24 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
                     return (
                         <div key={student.id} className="bg-white border-2 border-slate-900 rounded-[30px] p-5 shadow-sm">
-                            <div className="flex justify-between items-start mb-4 border-b border-slate-100 pb-3">
+                            <div className="flex justify-between items-start gap-2 mb-4 border-b border-slate-100 pb-3">
                                 <div className="flex items-center gap-2">
-                                    <UserCircle size={20} className="text-slate-400" />
+                                    <UserCircle size={20} className="text-slate-400 shrink-0" />
                                     <span className="font-black text-slate-900 text-base">{fullName}</span>
                                 </div>
-                                <div className="bg-emerald-50 text-emerald-600 px-3 py-1 rounded-full text-[10px] font-black">
-                                    {totalDone} حصة منجزة
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    <div className="bg-emerald-50 text-emerald-600 px-3 py-1 rounded-full text-[10px] font-black">
+                                        {totalDone} حصة منجزة
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRemoveFromTable(student.id)}
+                                        title="حذف من الجدول"
+                                        className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-black transition-all cursor-pointer border border-rose-200"
+                                    >
+                                        <Trash2 size={12} />
+                                        <span>حذف</span>
+                                    </button>
                                 </div>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -360,7 +435,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                 })}
             </div>
 
-            {/* 💻 نسخة الـ PC: الطابلو البيطوني (شغالة دابا غي على displayedStudents) */}
+            {/* 💻 نسخة الـ PC: الطابلو البيطوني */}
             <div className="hidden sm:block bg-white border-2 border-slate-900 rounded-[35px] overflow-hidden">
                 <div className="overflow-x-auto w-full no-scrollbar">
                     <table className="w-full text-right min-w-[900px] border-separate border-spacing-0" dir="rtl">
@@ -371,10 +446,11 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                                     <th key={i} className="text-center min-w-[50px]">ح{i + 1}</th>
                                 ))}
                                 <th className="text-center bg-emerald-600 w-24">المجموع</th>
+                                <th className="text-center bg-rose-700 w-24">حذف</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y-2 divide-slate-100">
-                            {displayedStudents.map(student => {
+                            {tableStudents.map(student => {
                                 const fullName = `${student.first_name} ${student.last_name}`;
                                 const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                                 const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
@@ -402,6 +478,17 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                                             );
                                         })}
                                         <td className="text-center font-black text-emerald-600 bg-emerald-50/50 text-sm">{totalDone}</td>
+                                        <td className="text-center p-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleRemoveFromTable(student.id)}
+                                                title="حذف من الجدول"
+                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[11px] font-black transition-all cursor-pointer border border-rose-200"
+                                            >
+                                                <Trash2 size={14} />
+                                                <span>حذف</span>
+                                            </button>
+                                        </td>
                                     </tr>
                                 );
                             })}
