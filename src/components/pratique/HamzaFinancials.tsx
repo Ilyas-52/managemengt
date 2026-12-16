@@ -32,6 +32,18 @@ const FIXED_PRICES: Record<string, number> = {
     exam_fee: 250,
 };
 
+const toLocalIsoDate = (raw?: string | null): string => {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.split('T')[0];
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
 export default function HamzaFinancials({
     ledger,
     newEntry,
@@ -49,8 +61,8 @@ export default function HamzaFinancials({
     const incomeLedger = useMemo(() => {
         return (ledger || []).filter((entry) => {
             if (entry.type !== 'recette') return false;
-            const createdDate = entry.created_at ? entry.created_at.split('T')[0] : '';
-            const weekDate = entry.week_start_date || '';
+            const createdDate = toLocalIsoDate(entry.created_at);
+            const weekDate = entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
             return createdDate >= INCOME_START_DATE || weekDate >= INCOME_START_DATE;
         });
     }, [ledger]);
@@ -120,7 +132,12 @@ export default function HamzaFinancials({
         if (entry.student_name === 'EXTERNAL_CANDIDATE') {
             return entry.external_name?.trim() || 'مترشح خارجي';
         }
-        return entry.student_name?.trim() || 'غير محدد';
+        const trimmed = entry.student_name?.trim() || '';
+        const catLabel = translateCategory(entry.category);
+        if (!trimmed || trimmed === catLabel) {
+            return 'غير محدد';
+        }
+        return trimmed;
     };
 
     const totalIncomeFromLedger = useMemo(() => {
@@ -334,7 +351,7 @@ export default function HamzaFinancials({
                                                     hour: '2-digit',
                                                     minute: '2-digit',
                                                 })}{' '}
-                                                - {new Date(entry.created_at).toLocaleDateString('fr-FR')}
+- {new Date(entry.created_at).toLocaleDateString('fr-FR')}
                                             </span>
                                         </div>
                                     </div>

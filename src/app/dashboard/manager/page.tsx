@@ -26,6 +26,18 @@ import ManagerExtraHours from '@/components/manager/ManagerExtraHours';
 
 const INCOME_START_DATE = '2026-12-12';
 
+const toLocalIsoDate = (raw?: string | null): string => {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.split('T')[0];
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
 // شحن صفحة الأرشيف فقط فالمتصفح وبلا SSR
 const GlobalReports = dynamic(() => import('@/components/manager/GlobalReports'), {
     ssr: false,
@@ -108,7 +120,7 @@ export default function ManagerTerminal() {
 
     const [students, setStudents] = useState<Student[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(() => toLocalIsoDate(new Date().toISOString()));
 
     const [hamzaSchedule, setHamzaSchedule] = useState<ScheduleData | null>(null);
     const [examResults, setExamResults] = useState<ExamResult[]>([]);
@@ -346,13 +358,12 @@ export default function ManagerTerminal() {
             if (pCash) {
                 const eligibleEntries = pCash.filter((entry: CashRecord) => {
                     if (entry.type !== 'recette') return false;
-                    const entryDate = entry.created_at ? entry.created_at.split('T')[0] : '';
-                    const weekDateVal = entry.week_start_date || '';
+                    const entryDate = toLocalIsoDate(entry.created_at);
+                    const weekDateVal = entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
                     return entryDate >= INCOME_START_DATE || weekDateVal >= INCOME_START_DATE;
                 });
 
-                const currentWeekEntries = eligibleEntries.filter(e => e.week_start_date === mondayStr);
-                setHamzaLedger(currentWeekEntries);
+                setHamzaLedger(eligibleEntries);
 
                 const prevBal = eligibleEntries
                     .filter(e => e.week_start_date && e.week_start_date < mondayStr)
@@ -866,7 +877,6 @@ export default function ManagerTerminal() {
                                             <X size={16} />
                                         </button>
                                     </div>
-
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                         {fleetAlerts.map(alert => (
                                             <div

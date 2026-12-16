@@ -28,10 +28,22 @@ const FIXED_INCOME_PRICES: Record<string, number> = {
 
 const INCOME_START_DATE = '2026-12-12';
 
+const toLocalIsoDate = (raw?: string | null): string => {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.split('T')[0];
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
 export default function PracticalTerminal({ instructorName, agenceId, agenceName, selectedAgency: providedAgency }: PracticalTerminalProps) {
     const selectedAgency = providedAgency || { id: agenceId, name: agenceName };
     const [loading, setLoading] = useState(true);
-    const [weekDate, setWeekDate] = useState(new Date().toISOString().split('T')[0]);
+    const [weekDate, setWeekDate] = useState(() => toLocalIsoDate(new Date().toISOString()));
     const [activeTab, setActiveTab] = useState('planning');
 
     // Fleet Modal States
@@ -40,7 +52,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
         action_type: 'handover',
         vehicle_name: 'Peugeot',
         counterparty_name: '',
-        log_date: new Date().toISOString().split('T')[0],
+        log_date: toLocalIsoDate(new Date().toISOString()),
         log_time: new Date().toTimeString().split(' ')[0].substring(0, 5),
         km_reading: '',
         fuel_expenses: '',
@@ -113,7 +125,6 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
 
                 supabase.from('petty_cash_ledger')
                     .select('*')
-                    .eq('staff_name', instructorName)
                     .eq('agence_id', agenceId)
                     .eq('type', 'recette')
                     .order('created_at', { ascending: false }),
@@ -122,7 +133,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 supabase.from('vehicles').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false }),
             ]);
 
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = toLocalIsoDate(new Date().toISOString());
             const isHistorical = weekDate < todayStr;
 
             let fetchedStudents = stRes.data || [];
@@ -136,12 +147,27 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             setVehicleLog(logRes.data || { mileage_start: 0, mileage_end: 0, fuel_expense: 0 });
             setExamResults(examRes.data || []);
 
-            // معالجة المداخيل ابتداءً من 12 ديسمبر 2026 فقط
+            // معالجة المداخيل ابتداءً من 12 ديسمبر 2026 بالتوقيت المحلي وبشمل ساعات إضافية نفس الوكالة
             if (ledgRes.data) {
+                const targetInstructorNorm = String(instructorName || '').trim().toLowerCase();
+
                 const eligibleIncomes = ledgRes.data.filter((entry: CashRecord) => {
                     if (entry.type !== 'recette') return false;
-                    const entryDate = entry.created_at ? entry.created_at.split('T')[0] : '';
-                    const weekDateVal = entry.week_start_date || '';
+
+                    const entryStaffNorm = String((entry as any).staff_name || '').trim().toLowerCase();
+                    const isExtraHours = entry.category === 'heures_supp';
+
+                    if (
+                        !isExtraHours &&
+                        targetInstructorNorm &&
+                        entryStaffNorm &&
+                        entryStaffNorm !== targetInstructorNorm
+                    ) {
+                        return false;
+                    }
+
+                    const entryDate = toLocalIsoDate(entry.created_at);
+                    const weekDateVal = entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
                     return entryDate >= INCOME_START_DATE || weekDateVal >= INCOME_START_DATE;
                 });
 
@@ -150,9 +176,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                     0
                 );
                 setTotalCash(cumulativeIncome);
-
-                const currentWeekIncomes = eligibleIncomes.filter((e: CashRecord) => e.week_start_date === mondayStr);
-                setLedger(currentWeekIncomes);
+                setLedger(eligibleIncomes);
             } else {
                 setLedger([]);
                 setTotalCash(0);
@@ -526,7 +550,6 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 dataToSave[field] = value;
             }
 
-            // نبحث مباشرة فـ قاعدة البيانات على السطر الموجود لتفادي تعارض unique constraint
             let existingRow: any = examResults.find((r: any) => {
                 const sameId = studentId && r?.student_id && String(r.student_id) === String(studentId);
                 const sameName =
@@ -730,7 +753,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 action_type: 'handover',
                 vehicle_name: 'Peugeot',
                 counterparty_name: '',
-                log_date: new Date().toISOString().split('T')[0],
+                log_date: toLocalIsoDate(new Date().toISOString()),
                 log_time: new Date().toTimeString().split(' ')[0].substring(0, 5),
                 km_reading: '',
                 fuel_expenses: '',

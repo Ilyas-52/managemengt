@@ -15,12 +15,24 @@ interface Props {
 
 const INCOME_START_DATE = '2026-12-12';
 
+const toLocalIsoDate = (raw?: string | null): string => {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.split('T')[0];
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
 export default function ManagerCash({ ledger, selectedAgency, instructorName }: Props) {
     const incomeLedger = useMemo(() => {
         return (ledger || []).filter((entry) => {
             if (entry.type !== 'recette') return false;
-            const entryDate = entry.created_at ? entry.created_at.split('T')[0] : '';
-            const weekDateVal = entry.week_start_date || '';
+            const entryDate = toLocalIsoDate(entry.created_at);
+            const weekDateVal = entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
             return entryDate >= INCOME_START_DATE || weekDateVal >= INCOME_START_DATE;
         });
     }, [ledger]);
@@ -45,9 +57,15 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName }: 
             return 'يونس زرياح';
         }
         if (entry.student_name === 'EXTERNAL_CANDIDATE') {
-            return `👤 خارجي: ${(entry as any).external_name || 'بدون اسم'}`;
+            const ext = (entry as any).external_name?.trim();
+            return ext ? `👤 خارجي: ${ext}` : 'مترشح خارجي';
         }
-        return entry.student_name?.trim() || translateCategory(entry.category);
+        const trimmed = entry.student_name?.trim() || '';
+        const catLabel = translateCategory(entry.category);
+        if (!trimmed || trimmed === catLabel) {
+            return 'غير محدد';
+        }
+        return trimmed;
     };
 
     const handlePrintCash = () => {

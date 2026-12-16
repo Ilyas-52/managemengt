@@ -31,6 +31,13 @@ interface Props {
 
 const INCOME_START_DATE = '2026-12-12';
 
+const toLocalIsoDate = (dateObj = new Date()): string => {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
 const getMondayString = (d: string): string => {
     const [year, month, day] = d.split('-').map(Number);
     const date = new Date(year, month - 1, day);
@@ -68,13 +75,13 @@ export default function PracticalExtraHours({
         start_time: '18:00',
         end_time: '19:00',
         hourly_rate: '100',
-        log_date: new Date().toISOString().split('T')[0],
+        log_date: toLocalIsoDate(),
         notes: ''
     });
 
     const currentAgencyName = agenceName || selectedAgency?.name || 'Boudinar';
     const currentAgenceId = agenceId || selectedAgency?.id || null;
-    const currentInstructor = instructorName || 'المدرب';
+    const currentInstructor = (instructorName && instructorName.trim()) || 'المدرب';
 
     const activeStudents = useMemo(() => {
         return students.filter((s) => {
@@ -157,6 +164,31 @@ export default function PracticalExtraHours({
         logDate: string;
     }) => {
         const { studentName, amount, logDate } = params;
+        const expectedMonday = getMondayString(logDate);
+
+        let selectQuery = supabase
+            .from('petty_cash_ledger')
+            .select('id, created_at, week_start_date')
+            .eq('type', 'recette')
+            .eq('category', 'heures_supp')
+            .eq('amount', amount)
+            .eq('student_name', studentName);
+
+        if (currentAgenceId) {
+            selectQuery = selectQuery.eq('agence_id', currentAgenceId);
+        }
+
+        const { data: rows } = await selectQuery;
+        const targetRow = (rows || []).find((r: any) => {
+            const createdDay = r?.created_at ? toLocalIsoDate(new Date(r.created_at)) : '';
+            return createdDay === logDate || r?.week_start_date === expectedMonday;
+        });
+
+        if (targetRow?.id) {
+            await supabase.from('petty_cash_ledger').delete().eq('id', targetRow.id);
+            return;
+        }
+
         let delQuery = supabase
             .from('petty_cash_ledger')
             .delete()
@@ -164,7 +196,7 @@ export default function PracticalExtraHours({
             .eq('category', 'heures_supp')
             .eq('amount', amount)
             .eq('student_name', studentName)
-            .eq('week_start_date', getMondayString(logDate));
+            .eq('week_start_date', expectedMonday);
 
         if (currentAgenceId) {
             delQuery = delQuery.eq('agence_id', currentAgenceId);
@@ -174,50 +206,50 @@ export default function PracticalExtraHours({
     };
 
     const syncExtraHourToIncomeLedger = async (params: {
-    finalStudentName: string;
-    totalAmount: number;
-    logDate: string;
-    previousMatch?: {
-        student_name: string;
-        amount: number;
-        log_date: string;
-    } | null;
-}) => {
-    const { finalStudentName, totalAmount, logDate, previousMatch } = params;
+        finalStudentName: string;
+        totalAmount: number;
+        logDate: string;
+        previousMatch?: {
+            student_name: string;
+            amount: number;
+            log_date: string;
+        } | null;
+    }) => {
+        const { finalStudentName, totalAmount, logDate, previousMatch } = params;
 
-    if (previousMatch) {
-        await deleteMatchingLedgerRow({
-            studentName: previousMatch.student_name,
-            amount: previousMatch.amount,
-            logDate: previousMatch.log_date,
-        });
-    }
-
-    if (logDate >= INCOME_START_DATE && totalAmount > 0) {
-        const now = new Date();
-        const hours = String(now.getHours()).padStart(2, '0');
-        const minutes = String(now.getMinutes()).padStart(2, '0');
-        const seconds = String(now.getSeconds()).padStart(2, '0');
-        const createdAtWithCurrentTime = `${logDate}T${hours}:${minutes}:${seconds}`;
-
-        const { error: ledgerErr } = await supabase.from('petty_cash_ledger').insert([
-            {
-                type: 'recette',
-                category: 'heures_supp',
-                amount: totalAmount,
-                student_name: finalStudentName,
-                week_start_date: getMondayString(logDate),
-                staff_name: currentInstructor,
-                agence_id: currentAgenceId,
-                created_at: createdAtWithCurrentTime,
-            },
-        ]);
-
-        if (ledgerErr) {
-            throw new Error('فشل تحويل المبلغ للمداخيل: ' + ledgerErr.message);
+        if (previousMatch) {
+            await deleteMatchingLedgerRow({
+                studentName: previousMatch.student_name,
+                amount: previousMatch.amount,
+                logDate: previousMatch.log_date,
+            });
         }
-    }
-};
+
+        if (logDate >= INCOME_START_DATE && totalAmount > 0) {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const seconds = String(now.getSeconds()).padStart(2, '0');
+            const createdAtWithCurrentTime = `${logDate}T${hours}:${minutes}:${seconds}`;
+
+            const { error: ledgerErr } = await supabase.from('petty_cash_ledger').insert([
+                {
+                    type: 'recette',
+                    category: 'heures_supp',
+                    amount: totalAmount,
+                    student_name: finalStudentName,
+                    week_start_date: getMondayString(logDate),
+                    staff_name: currentInstructor,
+                    agence_id: currentAgenceId,
+                    created_at: createdAtWithCurrentTime,
+                },
+            ]);
+
+            if (ledgerErr) {
+                throw new Error('فشل تحويل المبلغ للمداخيل: ' + ledgerErr.message);
+            }
+        }
+    };
 
     const handleEdit = (item: ExtraHourRecord) => {
         setEditingId(item.id);
@@ -327,7 +359,7 @@ export default function PracticalExtraHours({
                 start_time: '18:00',
                 end_time: '19:00',
                 hourly_rate: '100',
-                log_date: new Date().toISOString().split('T')[0],
+                log_date: toLocalIsoDate(),
                 notes: ''
             });
 
