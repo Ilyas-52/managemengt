@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo } from 'react';
-import { CircleDollarSign, Calendar, Clock, ArrowUpRight, Printer } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CircleDollarSign, Calendar, Clock, ArrowUpRight, Printer, Trash2 } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
 
 import { CashRecord, Agency } from '@/types/dashboard';
 
@@ -11,6 +12,7 @@ interface Props {
     previousBalance?: number;
     selectedAgency?: Agency | null;
     instructorName?: string;
+    onEntryDeleted?: (entry: CashRecord) => void;
 }
 
 const INCOME_START_DATE = '2026-12-12';
@@ -27,15 +29,43 @@ const toLocalIsoDate = (raw?: string | null): string => {
     return `${y}-${m}-${d}`;
 };
 
-export default function ManagerCash({ ledger, selectedAgency, instructorName }: Props) {
+const getEntryMatchKey = (entry: CashRecord, fallbackIndex?: number): string => {
+    if (entry.id !== undefined && entry.id !== null && String(entry.id).trim() !== '') {
+        return `id:${String(entry.id)}`;
+    }
+    return [
+        'row',
+        String(entry.created_at || ''),
+        String(entry.category || ''),
+        String(entry.student_name || ''),
+        String(entry.amount ?? ''),
+        String(fallbackIndex ?? ''),
+    ].join('|');
+};
+
+export default function ManagerCash({ ledger, selectedAgency, instructorName, onEntryDeleted }: Props) {
+    const [deletedKeys, setDeletedKeys] = useState<string[]>([]);
+    const [deletingKey, setDeletingKey] = useState<string | null>(null);
+
+    const visibleLedger = useMemo(() => {
+        return (ledger || []).filter((entry, idx) => {
+            const key = getEntryMatchKey(entry, idx);
+            if (deletedKeys.includes(key)) return false;
+            if (entry.id !== undefined && entry.id !== null && deletedKeys.includes(`id:${String(entry.id)}`)) {
+                return false;
+            }
+            return true;
+        });
+    }, [ledger, deletedKeys]);
+
     const incomeLedger = useMemo(() => {
-        return (ledger || []).filter((entry) => {
+        return visibleLedger.filter((entry) => {
             if (entry.type !== 'recette') return false;
             const entryDate = toLocalIsoDate(entry.created_at);
             const weekDateVal = entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
             return entryDate >= INCOME_START_DATE || weekDateVal >= INCOME_START_DATE;
         });
-    }, [ledger]);
+    }, [visibleLedger]);
 
     const totalIncome = useMemo(() => {
         return incomeLedger.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
@@ -66,6 +96,69 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName }: 
             return 'غير محدد';
         }
         return trimmed;
+    };
+
+    const handleDeleteEntry = async (entry: CashRecord, idx: number) => {
+        const label = getContributorLabel(entry);
+        const amountLabel = Number(entry.amount) || 0;
+        const confirmed = window.confirm(
+            `واش متأكد بغيتي تحذف هاد العملية (${label} — +${amountLabel} درهم) من سجل المداخيل ومن عند حمزة؟`
+        );
+        if (!confirmed) return;
+
+        const rowKey = getEntryMatchKey(entry, idx);
+        setDeletingKey(rowKey);
+
+        try {
+            if (entry.id !== undefined && entry.id !== null && String(entry.id).trim() !== '') {
+                const { error } = await supabase
+                    .from('petty_cash_ledger')
+                    .delete()
+                    .eq('id', entry.id);
+                if (error) throw error;
+            } else {
+                let query = supabase
+                    .from('petty_cash_ledger')
+                    .delete()
+                    .eq('type', 'recette')
+                    .eq('amount', Number(entry.amount) || 0);
+
+                if (entry.created_at) {
+                    query = query.eq('created_at', entry.created_at);
+                }
+                if (entry.category) {
+                    query = query.eq('category', entry.category);
+                }
+                if (entry.student_name) {
+                    query = query.eq('student_name', entry.student_name);
+                }
+
+                const { error } = await query;
+                if (error) throw error;
+            }
+
+            // محاولة حذف السجل الموافق إلى كان كاين فـ جدول منفصل خاص بحمزة
+            const secondaryTables = ['hamza_cash_ledger', 'hamza_financials'];
+            for (const table of secondaryTables) {
+                if (entry.id !== undefined && entry.id !== null && String(entry.id).trim() !== '') {
+                    await supabase.from(table).delete().eq('id', entry.id);
+                } else if (entry.created_at) {
+                    await supabase
+                        .from(table)
+                        .delete()
+                        .eq('created_at', entry.created_at)
+                        .eq('amount', Number(entry.amount) || 0);
+                }
+            }
+
+            setDeletedKeys(prev => (prev.includes(rowKey) ? prev : [...prev, rowKey]));
+            onEntryDeleted?.(entry);
+        } catch (err) {
+            console.error(err);
+            alert('وقع مشكل أثناء حذف العملية من سجل المداخيل!');
+        } finally {
+            setDeletingKey(null);
+        }
     };
 
     const handlePrintCash = () => {
@@ -280,48 +373,66 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName }: 
                                 <th className="pb-4 sm:pb-6 text-center">التصنيف</th>
                                 <th className="pb-4 sm:pb-6 text-center">النوع</th>
                                 <th className="pb-4 sm:pb-6 text-left pl-3 sm:pl-4">المبلغ</th>
+                                <th className="pb-4 sm:pb-6 text-center">حذف</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50 italic font-black">
-                            {incomeLedger.map((entry, idx) => (
-                                <tr key={entry.id || idx} className="hover:bg-slate-50/80 transition-colors group">
-                                    <td className="py-4 sm:py-5 pr-3 sm:pr-4">
-                                        <p className="text-[12px] font-black text-slate-800 leading-none group-hover:text-[#04b55f] transition-colors uppercase">
-                                            {getContributorLabel(entry)}
-                                        </p>
+                            {incomeLedger.map((entry, idx) => {
+                                const rowKey = getEntryMatchKey(entry, idx);
+                                const isDeleting = deletingKey === rowKey;
 
-                                        <div className="flex flex-wrap items-center gap-3 mt-2 opacity-50">
-                                            <div className="flex items-center gap-1">
-                                                <Clock size={10} />
-                                                <span className="text-[8px] font-bold">
-                                                    {new Date(entry.created_at).toLocaleTimeString('ar-MA', { hour: '2-digit', minute: '2-digit' })}
-                                                </span>
+                                return (
+                                    <tr key={entry.id || idx} className="hover:bg-slate-50/80 transition-colors group">
+                                        <td className="py-4 sm:py-5 pr-3 sm:pr-4">
+                                            <p className="text-[12px] font-black text-slate-800 leading-none group-hover:text-[#04b55f] transition-colors uppercase">
+                                                {getContributorLabel(entry)}
+                                            </p>
+
+                                            <div className="flex flex-wrap items-center gap-3 mt-2 opacity-50">
+                                                <div className="flex items-center gap-1">
+                                                    <Clock size={10} />
+                                                    <span className="text-[8px] font-bold">
+                                                        {new Date(entry.created_at).toLocaleTimeString('ar-MA', { hour: '2-digit', minute: '2-digit' })}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-1">
+                                                    <Calendar size={10} />
+                                                    <span className="text-[8px] font-bold">
+                                                        {new Date(entry.created_at).toLocaleDateString('ar-MA', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                                                    </span>
+                                                </div>
                                             </div>
-                                            <div className="flex items-center gap-1">
-                                                <Calendar size={10} />
-                                                <span className="text-[8px] font-bold">
-                                                    {new Date(entry.created_at).toLocaleDateString('ar-MA', { day: '2-digit', month: '2-digit', year: 'numeric' })}
-                                                </span>
+                                        </td>
+                                        <td className="py-4 sm:py-5 text-center">
+                                            <div className="mx-auto w-9 h-9 rounded-2xl flex items-center justify-center bg-emerald-50 text-[#04b55f]">
+                                                <ArrowUpRight size={16} />
                                             </div>
-                                        </div>
-                                    </td>
-                                    <td className="py-4 sm:py-5 text-center">
-                                        <div className="mx-auto w-9 h-9 rounded-2xl flex items-center justify-center bg-emerald-50 text-[#04b55f]">
-                                            <ArrowUpRight size={16} />
-                                        </div>
-                                    </td>
-                                    <td className="py-4 sm:py-5 text-center text-[10px] font-black text-slate-400">
-                                        {translateCategory(entry.category)}
-                                    </td>
-                                    <td className="py-4 sm:py-5 pl-3 sm:pl-4 text-left font-black tabular-nums text-[#04b55f] text-lg sm:text-xl whitespace-nowrap">
-                                        +{entry.amount} <span className="text-[9px] opacity-40">درهم</span>
-                                    </td>
-                                </tr>
-                            ))}
+                                        </td>
+                                        <td className="py-4 sm:py-5 text-center text-[10px] font-black text-slate-400">
+                                            {translateCategory(entry.category)}
+                                        </td>
+                                        <td className="py-4 sm:py-5 pl-3 sm:pl-4 text-left font-black tabular-nums text-[#04b55f] text-lg sm:text-xl whitespace-nowrap">
+                                            +{entry.amount} <span className="text-[9px] opacity-40">درهم</span>
+                                        </td>
+                                        <td className="py-4 sm:py-5 text-center">
+                                            <button
+                                                type="button"
+                                                disabled={isDeleting}
+                                                onClick={() => handleDeleteEntry(entry, idx)}
+                                                title="حذف العملية"
+                                                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-black transition-all border border-rose-200 disabled:opacity-50"
+                                            >
+                                                <Trash2 size={13} />
+                                                <span>{isDeleting ? '...' : 'حذف'}</span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
 
                             {incomeLedger.length === 0 && (
                                 <tr>
-                                    <td colSpan={4} className="py-12 text-center text-xs font-black text-slate-400">
+                                    <td colSpan={5} className="py-12 text-center text-xs font-black text-slate-400">
                                         لا توجد مداخيل مسجلة ابتداءً من 12 ديسمبر 2026
                                     </td>
                                 </tr>

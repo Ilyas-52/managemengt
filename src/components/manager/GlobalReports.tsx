@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react'; // ✅ زدنا useEffect للمراقبة
 import { supabase } from '@/lib/supabase';
-import { Search, Users, Wallet, Printer, Calendar } from 'lucide-react';
+import { Search, Users, Wallet, Printer, Trash2 } from 'lucide-react';
 import { Agency, Student } from '@/types/dashboard';
 
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
 
 export default function GlobalReports({ selectedAgency }: Props) {
     const [fetching, setFetching] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+    const [deletingId, setDeletingId] = useState<string | number | null>(null);
     const [allData, setAllData] = useState<Student[]>([]);
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
@@ -21,6 +23,90 @@ export default function GlobalReports({ selectedAgency }: Props) {
             setReportType('B');
         }
     }, [selectedAgency]);
+
+    const getCurrentTableName = () => (reportType === 'B' ? 'students' : 'truck_students');
+
+    const getStudentIdentifier = (student: any) => {
+        if (student?.id !== undefined && student?.id !== null && String(student.id).trim() !== '') {
+            return { column: 'id', value: student.id };
+        }
+        if (student?.student_id !== undefined && student?.student_id !== null && String(student.student_id).trim() !== '') {
+            return { column: 'student_id', value: student.student_id };
+        }
+        return null;
+    };
+
+    const deleteSingleFromDb = async (student: any) => {
+        const tableName = getCurrentTableName();
+        const identifier = getStudentIdentifier(student);
+        if (!identifier) {
+            throw new Error('تعذر تحديد معرف الملف في قاعدة البيانات');
+        }
+        const { error } = await supabase
+            .from(tableName)
+            .delete()
+            .eq(identifier.column, identifier.value);
+        if (error) throw error;
+    };
+
+    const handleDeleteOne = async (student: any, idx: number) => {
+        const fullName = `${student?.first_name || ''} ${student?.last_name || ''}`.trim() || 'هذا المترشح';
+        const confirmed = window.confirm(`واش متأكد بغيتي تحذف "${fullName}" نهائياً من قاعدة البيانات؟`);
+        if (!confirmed) return;
+
+        const rowKey = student?.id ?? idx;
+        setDeletingId(rowKey);
+        try {
+            await deleteSingleFromDb(student);
+            setAllData(prev => prev.filter((item, itemIdx) => {
+                if (student?.id !== undefined && student?.id !== null && item?.id !== undefined && item?.id !== null) {
+                    return String(item.id) !== String(student.id);
+                }
+                return itemIdx !== idx;
+            }));
+        } catch (err: any) {
+            console.error(err);
+            alert("وقع مشكل فـ الحذف من قاعدة البيانات!");
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
+    const handleDeletePeriodStudents = async () => {
+        if (allData.length === 0) return;
+
+        const confirmed = window.confirm(
+            `واش متأكد بغيتي تحذف نهائياً من قاعدة البيانات جميع المترشحين اللي طلعو فهاد الفترة (${allData.length} ملف من ${startDate} إلى ${endDate})؟`
+        );
+        if (!confirmed) return;
+
+        setDeleting(true);
+        try {
+            const tableName = getCurrentTableName();
+            const idStudents = allData.filter((s: any) => s?.id !== undefined && s?.id !== null);
+            const ids = idStudents.map((s: any) => s.id);
+
+            if (ids.length > 0) {
+                const { error } = await supabase
+                    .from(tableName)
+                    .delete()
+                    .in('id', ids);
+                if (error) throw error;
+            }
+
+            const nonIdStudents = allData.filter((s: any) => s?.id === undefined || s?.id === null);
+            for (const st of nonIdStudents) {
+                await deleteSingleFromDb(st);
+            }
+
+            setAllData([]);
+        } catch (err: any) {
+            console.error(err);
+            alert("وقع مشكل فـ حذف ملفات هاد الفترة من قاعدة البيانات!");
+        } finally {
+            setDeleting(false);
+        }
+    };
 
     const fetchGlobalReport = async () => {
         if (!startDate || !endDate) return alert("حدد التاريخ أولاً أ با يونس!");
@@ -172,11 +258,21 @@ export default function GlobalReports({ selectedAgency }: Props) {
 
             {allData.length > 0 && (
                 <div className="bg-white border-2 border-slate-100 rounded-[40px] overflow-hidden shadow-2xl animate-in slide-in-from-bottom-4">
-                    <div className="p-6 bg-slate-50 flex justify-between items-center border-b-2">
+                    <div className="p-6 bg-slate-50 flex flex-wrap justify-between items-center gap-3 border-b-2">
                         <span className="text-sm font-black italic"> تفاصيل أرشيف صنف {reportType} </span>
-                        <button onClick={handlePrint} className="bg-[#0F5A3E] text-white px-6 py-3 rounded-full text-[11px] font-black flex items-center gap-2 hover:scale-105 transition-all shadow-md active:scale-95">
-                            <Printer size={16} /> استخراج PDF
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleDeletePeriodStudents}
+                                disabled={deleting}
+                                className="bg-rose-600 text-white px-5 py-3 rounded-full text-[11px] font-black flex items-center gap-2 hover:bg-rose-700 transition-all shadow-md active:scale-95 disabled:opacity-50"
+                            >
+                                <Trash2 size={15} /> {deleting ? 'جاري الحذف...' : `حذف الكل (${allData.length})`}
+                            </button>
+                            <button onClick={handlePrint} className="bg-[#0F5A3E] text-white px-6 py-3 rounded-full text-[11px] font-black flex items-center gap-2 hover:scale-105 transition-all shadow-md active:scale-95">
+                                <Printer size={16} /> استخراج PDF
+                            </button>
+                        </div>
                     </div>
                     <table className="w-full text-right">
                         <thead className="text-[10px] text-slate-400 border-b italic uppercase font-black">
@@ -184,16 +280,32 @@ export default function GlobalReports({ selectedAgency }: Props) {
                                 <th className="p-6">المترشح</th>
                                 <th className="p-6 text-center">تاريخ الامتحان</th>
                                 <th className="p-6 text-left pl-10">الثمن</th>
+                                <th className="p-6 text-center">حذف</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {allData.map((s, idx) => (
-                                <tr key={idx} className="border-b border-slate-50 hover:bg-slate-50/50 transition-all font-black italic">
-                                    <td className="p-6 text-slate-900">{s.first_name} {s.last_name}</td>
-                                    <td className="p-6 text-center text-slate-500">{s.exam_date || '--'}</td>
-                                    <td className="p-6 text-left pl-10 text-emerald-600">DH {s.total_price}</td>
-                                </tr>
-                            ))}
+                            {allData.map((s, idx) => {
+                                const rowKey = (s as any)?.id ?? idx;
+                                const isRowDeleting = deletingId === rowKey;
+                                return (
+                                    <tr key={rowKey} className="border-b border-slate-50 hover:bg-slate-50/50 transition-all font-black italic">
+                                        <td className="p-6 text-slate-900">{s.first_name} {s.last_name}</td>
+                                        <td className="p-6 text-center text-slate-500">{s.exam_date || '--'}</td>
+                                        <td className="p-6 text-left pl-10 text-emerald-600">DH {s.total_price}</td>
+                                        <td className="p-6 text-center">
+                                            <button
+                                                type="button"
+                                                disabled={isRowDeleting || deleting}
+                                                onClick={() => handleDeleteOne(s, idx)}
+                                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[11px] font-black transition-all border border-rose-200 disabled:opacity-50"
+                                            >
+                                                <Trash2 size={14} />
+                                                <span>{isRowDeleting ? '...' : 'حذف'}</span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>

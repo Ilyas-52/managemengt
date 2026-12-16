@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Wallet, PlusCircle, ArrowUpRight, Printer, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { supabase } from '@/lib/supabase';
 
 import { Student, CashRecord, ExamResult } from '@/types/dashboard';
 
@@ -44,6 +45,19 @@ const toLocalIsoDate = (raw?: string | null): string => {
     return `${y}-${m}-${d}`;
 };
 
+const getEntryFingerprint = (entry: Partial<CashRecord>): string => {
+    if (entry?.id !== undefined && entry?.id !== null && String(entry.id).trim() !== '') {
+        return `id:${String(entry.id)}`;
+    }
+    return [
+        'row',
+        String(entry?.created_at || ''),
+        String(entry?.category || ''),
+        String(entry?.student_name || ''),
+        String(entry?.amount ?? ''),
+    ].join('|');
+};
+
 export default function HamzaFinancials({
     ledger,
     newEntry,
@@ -57,15 +71,62 @@ export default function HamzaFinancials({
 }: FinancialsProps) {
     void totalBalance;
     const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+    const [deletedKeys, setDeletedKeys] = useState<string[]>([]);
+
+    useEffect(() => {
+        const markDeleted = (entry: Partial<CashRecord> | null | undefined) => {
+            if (!entry) return;
+            const fp = getEntryFingerprint(entry);
+            setDeletedKeys((prev) => (prev.includes(fp) ? prev : [...prev, fp]));
+        };
+
+        const handleCustomDelete = (event: Event) => {
+            const customEvent = event as CustomEvent<Partial<CashRecord>>;
+            markDeleted(customEvent.detail);
+        };
+
+        window.addEventListener('cash-ledger-entry-deleted', handleCustomDelete as EventListener);
+
+        const channel = supabase
+            .channel('hamza-financials-ledger-deletes')
+            .on(
+                'postgres_changes',
+                { event: 'DELETE', schema: 'public', table: 'petty_cash_ledger' },
+                (payload) => {
+                    const oldRow = payload.old as Partial<CashRecord> | undefined;
+                    if (oldRow?.id !== undefined && oldRow?.id !== null) {
+                        const idKey = `id:${String(oldRow.id)}`;
+                        setDeletedKeys((prev) => (prev.includes(idKey) ? prev : [...prev, idKey]));
+                    }
+                }
+            )
+            .subscribe();
+
+        return () => {
+            window.removeEventListener('cash-ledger-entry-deleted', handleCustomDelete as EventListener);
+            supabase.removeChannel(channel);
+        };
+    }, []);
+
+    const visibleLedger = useMemo(() => {
+        return (ledger || []).filter((entry) => {
+            const fp = getEntryFingerprint(entry);
+            if (deletedKeys.includes(fp)) return false;
+            if (entry.id !== undefined && entry.id !== null && deletedKeys.includes(`id:${String(entry.id)}`)) {
+                return false;
+            }
+            return true;
+        });
+    }, [ledger, deletedKeys]);
 
     const incomeLedger = useMemo(() => {
-        return (ledger || []).filter((entry) => {
+        return visibleLedger.filter((entry) => {
             if (entry.type !== 'recette') return false;
             const createdDate = toLocalIsoDate(entry.created_at);
             const weekDate = entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
             return createdDate >= INCOME_START_DATE || weekDate >= INCOME_START_DATE;
         });
-    }, [ledger]);
+    }, [visibleLedger]);
 
     // استبعاد التلميذ اللي عندو نجاح نظري + نجاح تطبيقي من قائمة المرشحين في التطبيقي فقط
     const activeStudents = useMemo(() => {
@@ -351,7 +412,7 @@ export default function HamzaFinancials({
                                                     hour: '2-digit',
                                                     minute: '2-digit',
                                                 })}{' '}
-- {new Date(entry.created_at).toLocaleDateString('fr-FR')}
+                                                - {new Date(entry.created_at).toLocaleDateString('fr-FR')}
                                             </span>
                                         </div>
                                     </div>
