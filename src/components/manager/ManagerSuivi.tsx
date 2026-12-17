@@ -1,6 +1,7 @@
 'use client';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Activity, Printer, CheckCircle2, UserCircle, Flame, UserX, Users, Trash2, RotateCcw } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
 
 import { Student, AttendanceRecord, Agency } from '@/types/dashboard';
 
@@ -9,9 +10,45 @@ interface Props {
     hamzaAttendance: AttendanceRecord[];
     selectedAgency?: Agency | null;
     instructorName?: string;
+    notifications?: any[];
 }
 
 type ActivityFilterMode = 'all' | 'active' | 'inactive';
+
+const ACTIVITY_START_DATE = '2026-12-01'; // 01/12/2026
+const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
+
+const toLocalIsoDate = (raw?: unknown): string => {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.split('T')[0];
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
+const formatShortDate = (raw?: unknown): string => {
+    if (!raw) return '';
+    const parsed = new Date(String(raw));
+    if (Number.isNaN(parsed.getTime())) return '';
+    return parsed.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+};
+
+const formatFullDateTime = (raw?: unknown): string => {
+    if (!raw) return '';
+    const parsed = new Date(String(raw));
+    if (Number.isNaN(parsed.getTime())) return '';
+    return parsed.toLocaleString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+};
 
 const getWeekRange = (baseDate = new Date()) => {
     const d = new Date(baseDate);
@@ -26,73 +63,191 @@ const getWeekRange = (baseDate = new Date()) => {
     return { start: monday.getTime(), end: sunday.getTime() };
 };
 
-const isDateInCurrentWeek = (rawDate: unknown): boolean => {
-    if (!rawDate) return false;
-    const parsed = new Date(String(rawDate)).getTime();
-    if (Number.isNaN(parsed)) return false;
+const isTimestampInCurrentWeek = (ms: number | null): boolean => {
+    if (!ms || Number.isNaN(ms)) return false;
     const { start, end } = getWeekRange(new Date());
-    return parsed >= start && parsed <= end;
+    return ms >= start && ms <= end;
 };
 
-const hasAtLeastOneLessonThisWeek = (record: Partial<AttendanceRecord>): boolean => {
-    const baseLessons = 12;
-    const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
-    const recAny = record as Record<string, any>;
-
-    // 1) إلا كانت كاينة خريطة تواريخ لكل حصة (مثلاً lesson_dates / session_dates)
-    const dateMaps = [recAny.lesson_dates, recAny.session_dates, recAny.sessions_dates, recAny.dates];
-    for (const map of dateMaps) {
-        if (map && typeof map === 'object') {
-            for (let i = 1; i <= baseLessons; i++) {
-                if (record[`s${i}`] && isDateInCurrentWeek(map[`s${i}`] ?? map[i] ?? map[String(i)])) {
-                    return true;
-                }
-            }
-            for (const extraNum of extras) {
-                if (isDateInCurrentWeek(map[`e${extraNum}`] ?? map[`extra_${extraNum}`] ?? map[extraNum] ?? map[String(extraNum)])) {
-                    return true;
-                }
-            }
-        }
-    }
-
-    // 2) إلا كانت كاينة مصفوفة حصص مفصلة بتواريخها
-    const detailedLists = [recAny.sessions, recAny.lessons_log, recAny.attendance_log];
-    for (const list of detailedLists) {
-        if (Array.isArray(list)) {
-            const matched = list.some((item: any) => {
-                if (!item) return false;
-                const done = item.done === true || item.completed === true || item.present === true || item.checked === true || item.status === 'done';
-                const dt = item.date || item.created_at || item.updated_at || item.session_date || item.lesson_date;
-                return done && isDateInCurrentWeek(dt);
-            });
-            if (matched) return true;
-        }
-    }
-
-    // 3) إلا كان updated_at أو created_at ديال سجل الحضور فهاد الأسبوع وعندو حصة منجزة
-    const hasAnyCompletedLesson =
-        Array.from({ length: baseLessons }).some((_, i) => !!record[`s${i + 1}`]) || extras.length > 0;
-
-    if (hasAnyCompletedLesson && (isDateInCurrentWeek(record.updated_at) || isDateInCurrentWeek(record.created_at))) {
-        return true;
-    }
-
-    // 4) Fallback فاش ما كيكونوش تواريخ مستقلة لكل حصة في AttendanceRecord: على الأقل حصة واحدة منجزة
-    return hasAnyCompletedLesson;
+const parseLessonNumFromMessage = (msg: string): number | null => {
+    const match = msg.match(/الحصة\s*(?:رقم\s*)?(\d+)/i);
+    if (!match) return null;
+    const num = Number(match[1]);
+    return Number.isFinite(num) && num > 0 ? num : null;
 };
 
-export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency, instructorName }: Props) {
-    void instructorName;
+const extractStudentNameFromMessage = (msg: string): string => {
+    const match = msg.match(/للمرشح\s*:\s*(.+)$/i);
+    if (!match) return '';
+    return match[1].replace(/\s+/g, ' ').trim().toLowerCase();
+};
+
+export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency, instructorName, notifications: propNotifications }: Props) {
     const baseLessons = 12;
     const [activityFilter, setActivityFilter] = useState<ActivityFilterMode>('all');
     const [removedTableStudentIds, setRemovedTableStudentIds] = useState<string[]>([]);
     const [showRemovedTray, setShowRemovedTray] = useState(false);
+    const [fetchedNotifications, setFetchedNotifications] = useState<any[]>([]);
+
+    useEffect(() => {
+        if (Array.isArray(propNotifications) && propNotifications.length > 0) {
+            setFetchedNotifications(propNotifications);
+            return;
+        }
+
+        let cancelled = false;
+        const loadAttendanceNotifications = async () => {
+            try {
+                let query = supabase
+                    .from('notifications')
+                    .select('*')
+                    .gte('created_at', `${ACTIVITY_START_DATE}T00:00:00.000Z`)
+                    .order('created_at', { ascending: false });
+
+                if (selectedAgency?.id) {
+                    query = query.eq('agence_id', selectedAgency.id);
+                }
+                if (instructorName) {
+                    query = query.eq('staff_name', instructorName);
+                }
+
+                const { data, error } = await query;
+                if (error) {
+                    console.error('Notifications fetch error:', error.message);
+                    return;
+                }
+                if (!cancelled && Array.isArray(data)) {
+                    setFetchedNotifications(data);
+                }
+            } catch (err) {
+                console.error('Notifications fetch failed:', err);
+            }
+        };
+
+        loadAttendanceNotifications();
+        return () => {
+            cancelled = true;
+        };
+    }, [propNotifications, selectedAgency?.id, instructorName]);
+
+    const attendanceNotifications = useMemo(() => {
+        const source = Array.isArray(propNotifications) && propNotifications.length > 0
+            ? propNotifications
+            : fetchedNotifications;
+
+        return (source || []).filter((notif: any) => {
+            if (!notif?.created_at) return false;
+            const isoDate = toLocalIsoDate(notif.created_at);
+            if (!isoDate || isoDate < ACTIVITY_START_DATE) return false;
+            const msg = String(notif.message || '');
+            return notif.type === 'ATTENDANCE_MARK' || notif.category === 'attendance' || msg.includes('سجل الحصة');
+        });
+    }, [propNotifications, fetchedNotifications]);
+
+    // ربط كل (تلميذ + رقم حصة) بتاريخ التسجيل الحقيقي من notifications ابتداءً من 01/12/2026
+    const lessonDateByStudentAndNum = useMemo(() => {
+        const map = new Map<string, string>(); // key: `${studentKey}|${lessonNum}` -> isoTimestamp
+
+        const sortedNotifs = [...attendanceNotifications].sort(
+            (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+
+        for (const notif of sortedNotifs) {
+            const msg = String(notif.message || '');
+            const lessonNum = parseLessonNumFromMessage(msg);
+            if (!lessonNum) continue;
+
+            const msgStudentName = extractStudentNameFromMessage(msg);
+            const matchedStudent = students.find(st => {
+                const fullName = `${st.first_name || ''} ${st.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+                if (msgStudentName && fullName === msgStudentName) return true;
+                if (notif.student_id && String(notif.student_id) === String(st.id)) return true;
+                return false;
+            });
+
+            const studentKey = matchedStudent ? String(matchedStudent.id) : msgStudentName;
+            if (!studentKey) continue;
+
+            const key = `${studentKey}|${lessonNum}`;
+            if (!map.has(key)) {
+                map.set(key, String(notif.created_at));
+            }
+        }
+
+        return map;
+    }, [attendanceNotifications, students]);
+
+    const getLessonRecordedDate = (student: Student, record: Partial<AttendanceRecord>, lessonNum: number): string => {
+        const byId = lessonDateByStudentAndNum.get(`${String(student.id)}|${lessonNum}`);
+        if (byId) return byId;
+
+        const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+        const byName = fullName ? lessonDateByStudentAndNum.get(`${fullName}|${lessonNum}`) : '';
+        if (byName) return byName;
+
+        if (lessonNum <= baseLessons && typeof record[`s${lessonNum}`] === 'string' && record[`s${lessonNum}`] !== 'true') {
+            return String(record[`s${lessonNum}`]);
+        }
+
+        return '';
+    };
+
+    const isStudentActiveByRule = (student: Student, record: Partial<AttendanceRecord>): boolean => {
+        const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
+        const completedLessonNums: number[] = [];
+
+        for (let i = 1; i <= baseLessons; i++) {
+            if (!!record[`s${i}`]) completedLessonNums.push(i);
+        }
+        for (const ex of extras) {
+            completedLessonNums.push(Number(ex));
+        }
+
+        if (completedLessonNums.length === 0) return false;
+
+        // جمع تواريخ الحصص المنجزة ابتداءً من 01/12/2026 انطلاقاً من notifications
+        const recordedTimestampsMs: number[] = [];
+        for (const num of completedLessonNums) {
+            const rawDt = getLessonRecordedDate(student, record, num);
+            if (!rawDt) continue;
+            if (toLocalIsoDate(rawDt) < ACTIVITY_START_DATE) continue;
+            const ms = new Date(rawDt).getTime();
+            if (!Number.isNaN(ms)) recordedTimestampsMs.push(ms);
+        }
+
+        // إلى كاينات تواريخ مسجلة في notifications ابتداءً من 01/12/2026:
+        if (recordedTimestampsMs.length > 0) {
+            const latestMs = Math.max(...recordedTimestampsMs);
+            const inCurrentWeek = recordedTimestampsMs.some(ms => isTimestampInCurrentWeek(ms));
+            if (inCurrentWeek) return true;
+
+            // إلا دازت جوج سيمانات (14 يوم) وما تسجلات حتى حصة جديدة كيولي غير نشيط
+            const nowMs = Date.now();
+            return nowMs - latestMs < TWO_WEEKS_MS;
+        }
+
+        // إلا كان إشعار تسجيل حصة للتلميذ بتاريخ >= 01/12/2026 فهاد الأسبوع
+        const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+        const studentNotifMs = attendanceNotifications
+            .filter(n => {
+                const msgName = extractStudentNameFromMessage(String(n.message || ''));
+                return (fullName && msgName === fullName) || (n.student_id && String(n.student_id) === String(student.id));
+            })
+            .map(n => new Date(n.created_at).getTime())
+            .filter(ms => !Number.isNaN(ms));
+
+        if (studentNotifMs.length > 0) {
+            const latestNotifMs = Math.max(...studentNotifMs);
+            if (studentNotifMs.some(ms => isTimestampInCurrentWeek(ms))) return true;
+            return Date.now() - latestNotifMs < TWO_WEEKS_MS;
+        }
+
+        return false;
+    };
 
     // 🚀 مسمار الفرز الفوري: عزل التلاميذ النشيطين وطرد أي واحد مؤرشف (archived) أو محذوف من هذا العرض
     const activeStudents = useMemo(() => {
         return students.filter(student => {
-            // كيتأكد من كاع صيغ الأرشفة الممكنة (status أو is_archived أو archived)
             const isArchivedStatus = student.status === 'archived';
             const isArchivedBool = (student as any).is_archived === true || (student as any).archived === true;
             const isRemovedFromView = removedTableStudentIds.includes(String(student.id));
@@ -103,16 +258,16 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
     const weeklyActiveStudents = useMemo(() => {
         return activeStudents.filter(student => {
             const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
-            return hasAtLeastOneLessonThisWeek(record);
+            return isStudentActiveByRule(student, record);
         });
-    }, [activeStudents, hamzaAttendance]);
+    }, [activeStudents, hamzaAttendance, lessonDateByStudentAndNum, attendanceNotifications]);
 
     const weeklyInactiveStudents = useMemo(() => {
         return activeStudents.filter(student => {
             const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
-            return !hasAtLeastOneLessonThisWeek(record);
+            return !isStudentActiveByRule(student, record);
         });
-    }, [activeStudents, hamzaAttendance]);
+    }, [activeStudents, hamzaAttendance, lessonDateByStudentAndNum, attendanceNotifications]);
 
     // 🔥 التلاميذ المعروضون حسب الاختيار (الكل / تلاميذ نشيطين / تلاميذ غير نشيطين)
     const displayedStudents = useMemo(() => {
@@ -121,10 +276,8 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         return activeStudents;
     }, [activityFilter, activeStudents, weeklyActiveStudents, weeklyInactiveStudents]);
 
-    // 📋 التلاميذ المعروضون في الطابلو (نفس القائمة المفلترة بعد الحذف من الكل والنشيطين وغير النشيطين)
     const tableStudents = displayedStudents;
 
-    // 🗂️ التلاميذ المحذوفون من الطابلو لإمكانية إرجاعهم
     const removedTableStudents = useMemo(() => {
         return students.filter(student => {
             const isArchivedStatus = student.status === 'archived';
@@ -160,18 +313,13 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                 ? 'تلاميذ غير نشيطين'
                 : 'الكل';
 
-    // 🚀 تحديث محرك الـ PDF باش يبين الحصص الإضافية (خَدَّامْ دَابَا غِي عْلَى الـ النشيطين)
     const handlePrint = () => {
-        // حساب أقصى عدد حصص كاين ف الداتا كاملة
         const maxLessonOverall = Math.max(baseLessons, ...hamzaAttendance.map(a =>
             Array.isArray(a.extra_lessons) ? Math.max(0, ...a.extra_lessons) : 0
         ));
 
-        // 🌟 ولى كيدير الـ map غي على displayedStudents
         const rows = displayedStudents.map(student => {
             const fullName = `${student.first_name} ${student.last_name}`;
-
-            // 📅 المسمار: جلب تاريخ التسجيل بـ الضبط
             const rawDate = student.registration_date || student.created_at || (student as any).inscription_date;
             const inscriptionDate = rawDate
                 ? new Date(rawDate).toLocaleDateString('fr-FR')
@@ -182,7 +330,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
             let totalDone = 0;
 
-            // خلايا الحصص الأساسية + الإضافية
             const cells = Array.from({ length: maxLessonOverall }).map((_, i) => {
                 const num = i + 1;
                 let isDone = false;
@@ -192,7 +339,8 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                     isDone = extras.includes(num);
                 }
                 if (isDone) totalDone++;
-                return `<td style="${num > baseLessons ? 'background-color: #f0f9ff;' : ''}">${isDone ? '<span class="check-icon">✓</span>' : ''}</td>`;
+                const recDate = isDone ? formatShortDate(getLessonRecordedDate(student, record, num)) : '';
+                return `<td style="${num > baseLessons ? 'background-color: #f0f9ff;' : ''}">${isDone ? `<span class="check-icon">✓</span>${recDate ? `<div style="font-size:6.5px;color:#475569;">${recDate}</div>` : ''}` : ''}</td>`;
             }).join('');
 
             return `
@@ -274,7 +422,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                     <Activity size={20} /> تتبع الحصص العام
                 </h2>
                 <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-                    {/* بوطونة تبديل سريعة بين: الكل -> تلاميذ نشيطين -> تلاميذ غير نشيطين */}
                     <button
                         type="button"
                         onClick={handleCycleToggle}
@@ -305,7 +452,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                         </span>
                     </button>
 
-                    {/* اختيار مباشر للتبديل بين التلاميذ النشيطين وغير النشيطين */}
                     <div className="flex items-center bg-white border-2 border-slate-900 rounded-[22px] p-1 shadow-sm w-full sm:w-auto justify-center">
                         <button
                             type="button"
@@ -385,7 +531,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                 </div>
             )}
 
-            {/* 📱 نسخة التليفون: Cards (شغالة دابا غي على displayedStudents) */}
+            {/* 📱 نسخة التليفون: Cards */}
             <div className="grid grid-cols-1 gap-4 sm:hidden px-3">
                 {displayedStudents.map(student => {
                     const fullName = `${student.first_name} ${student.last_name}`;
@@ -419,16 +565,38 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                                 </div>
                             </div>
                             <div className="flex flex-wrap gap-2">
-                                {Array.from({ length: 12 }).map((_, i) => (
-                                    <div key={i} className={`w-8 h-8 rounded-lg flex items-center justify-center border-2 ${!!record[`s${i + 1}`] ? 'bg-[#04b55f] border-slate-900 text-white' : 'bg-slate-50 border-slate-100 text-transparent'}`}>
-                                        <CheckCircle2 size={12} strokeWidth={4} />
-                                    </div>
-                                ))}
-                                {extras.sort((a: number, b: number) => a - b).map((num: number) => (
-                                    <div key={num} className="w-8 h-8 rounded-lg flex items-center justify-center border-2 bg-blue-500 border-slate-900 text-white">
-                                        <CheckCircle2 size={12} strokeWidth={4} />
-                                    </div>
-                                ))}
+                                {Array.from({ length: 12 }).map((_, i) => {
+                                    const lessonNum = i + 1;
+                                    const isDone = !!record[`s${lessonNum}`];
+                                    const dtRaw = isDone ? getLessonRecordedDate(student, record, lessonNum) : '';
+                                    const shortDt = isDone ? formatShortDate(dtRaw) : '';
+                                    const fullDt = isDone ? formatFullDateTime(dtRaw) : '';
+                                    return (
+                                        <div
+                                            key={i}
+                                            title={fullDt ? `ح${lessonNum} — ${fullDt}` : `ح${lessonNum}`}
+                                            className={`min-w-9 h-9 px-1.5 rounded-lg flex flex-col items-center justify-center border-2 ${isDone ? 'bg-[#04b55f] border-slate-900 text-white' : 'bg-slate-50 border-slate-100 text-transparent'}`}
+                                        >
+                                            <CheckCircle2 size={12} strokeWidth={4} />
+                                            {shortDt && <span className="text-[7px] leading-none mt-0.5 font-bold">{shortDt}</span>}
+                                        </div>
+                                    );
+                                })}
+                                {extras.sort((a: number, b: number) => a - b).map((num: number) => {
+                                    const dtRaw = getLessonRecordedDate(student, record, num);
+                                    const shortDt = formatShortDate(dtRaw);
+                                    const fullDt = formatFullDateTime(dtRaw);
+                                    return (
+                                        <div
+                                            key={num}
+                                            title={fullDt ? `ح${num} — ${fullDt}` : `ح${num}`}
+                                            className="min-w-9 h-9 px-1.5 rounded-lg flex flex-col items-center justify-center border-2 bg-blue-500 border-slate-900 text-white"
+                                        >
+                                            <CheckCircle2 size={12} strokeWidth={4} />
+                                            {shortDt && <span className="text-[7px] leading-none mt-0.5 font-bold">{shortDt}</span>}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </div>
                     );
@@ -443,7 +611,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                             <tr className="text-[11px] font-black uppercase">
                                 <th className="py-5 px-6 sticky right-0 bg-slate-900 z-30 border-l border-white/10">المرشح</th>
                                 {Array.from({ length: Math.max(baseLessons, ...hamzaAttendance.map(a => Array.isArray(a.extra_lessons) ? Math.max(0, ...a.extra_lessons) : 0)) }).map((_, i) => (
-                                    <th key={i} className="text-center min-w-[50px]">ح{i + 1}</th>
+                                    <th key={i} className="text-center min-w-[56px]">ح{i + 1}</th>
                                 ))}
                                 <th className="text-center bg-emerald-600 w-24">المجموع</th>
                                 <th className="text-center bg-rose-700 w-24">حذف</th>
@@ -469,10 +637,18 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
                                             if (isDone) totalDone++;
 
+                                            const dtRaw = isDone ? getLessonRecordedDate(student, record, num) : '';
+                                            const shortDt = isDone ? formatShortDate(dtRaw) : '';
+                                            const fullDt = isDone ? formatFullDateTime(dtRaw) : '';
+
                                             return (
                                                 <td key={i} className="p-2 text-center">
-                                                    <div className={`w-9 h-9 rounded-xl border-2 flex items-center justify-center mx-auto ${isDone ? (num > 12 ? 'bg-blue-500 border-slate-900' : 'bg-[#04b55f] border-slate-900') : 'bg-slate-50 border-slate-200 text-transparent'} text-white shadow-sm`}>
-                                                        <CheckCircle2 size={16} strokeWidth={3} />
+                                                    <div
+                                                        title={fullDt ? `ح${num} — ${fullDt}` : `ح${num}`}
+                                                        className={`min-w-10 min-h-10 px-1 py-1 rounded-xl border-2 flex flex-col items-center justify-center mx-auto ${isDone ? (num > 12 ? 'bg-blue-500 border-slate-900' : 'bg-[#04b55f] border-slate-900') : 'bg-slate-50 border-slate-200 text-transparent'} text-white shadow-sm`}
+                                                    >
+                                                        <CheckCircle2 size={15} strokeWidth={3} />
+                                                        {shortDt && <span className="text-[8px] leading-none mt-0.5 font-bold">{shortDt}</span>}
                                                     </div>
                                                 </td>
                                             );
@@ -496,7 +672,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                     </table>
                 </div>
             </div>
-
             <style jsx>{`
                 .no-scrollbar::-webkit-scrollbar { display: none; }
                 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
