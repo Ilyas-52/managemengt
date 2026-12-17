@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Wallet, PlusCircle, ArrowUpRight, Printer, X } from 'lucide-react';
+import { Wallet, PlusCircle, ArrowUpRight, Printer, X, Calendar } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
 
@@ -45,6 +45,43 @@ const toLocalIsoDate = (raw?: string | null): string => {
     return `${y}-${m}-${d}`;
 };
 
+const formatIsoDate = (dateObj: Date): string => {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
+// السيمانة كتبدأ السبت (6) وكتسالي الجمعة (5) خاص بـ HamzaFinancials
+const getSaturdayWeekRange = (rawDate?: string | null): { start: string; end: string } => {
+    const iso = toLocalIsoDate(rawDate) || formatIsoDate(new Date());
+    const [year, month, day] = iso.split('-').map(Number);
+    const baseDate = new Date(year || 2026, (month || 1) - 1, day || 1);
+    if (Number.isNaN(baseDate.getTime())) {
+        return { start: iso, end: iso };
+    }
+
+    const dayOfWeek = baseDate.getDay(); // 0 = الأحد ... 5 = الجمعة, 6 = السبت
+    const diffFromSaturday = (dayOfWeek + 1) % 7;
+
+    const saturday = new Date(baseDate);
+    saturday.setDate(baseDate.getDate() - diffFromSaturday);
+
+    const friday = new Date(saturday);
+    friday.setDate(saturday.getDate() + 6);
+
+    return {
+        start: formatIsoDate(saturday),
+        end: formatIsoDate(friday),
+    };
+};
+
+const getEntryEffectiveDate = (entry: CashRecord): string => {
+    const createdDate = toLocalIsoDate(entry.created_at);
+    if (createdDate) return createdDate;
+    return entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
+};
+
 const getEntryFingerprint = (entry: Partial<CashRecord>): string => {
     if (entry?.id !== undefined && entry?.id !== null && String(entry.id).trim() !== '') {
         return `id:${String(entry.id)}`;
@@ -70,7 +107,9 @@ export default function HamzaFinancials({
     agenceName = 'المؤسسة',
 }: FinancialsProps) {
     void totalBalance;
+    void examResults;
     const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+    const [reportDate, setReportDate] = useState<string>(() => formatIsoDate(new Date()));
     const [deletedKeys, setDeletedKeys] = useState<string[]>([]);
 
     useEffect(() => {
@@ -128,24 +167,26 @@ export default function HamzaFinancials({
         });
     }, [visibleLedger]);
 
-    // استبعاد التلميذ اللي عندو نجاح نظري + نجاح تطبيقي من قائمة المرشحين في التطبيقي فقط
-    const activeStudents = useMemo(() => {
-        return students.filter((student) => {
-            const fullName = `${student.first_name} ${student.last_name}`.trim().toLowerCase();
-            const res = examResults.find(
-                (r) =>
-                    r.student_id === student.id ||
-                    (r.student_name && r.student_name.trim().toLowerCase() === fullName)
-            );
+    const selectedWeekRange = useMemo(() => {
+        return getSaturdayWeekRange(reportDate);
+    }, [reportDate]);
 
-            if (!res) return true;
-
-            const hasTheoryPass = res.theory_result === 'admis' || res.theory_result_2 === 'admis';
-            const hasPracticalPass = res.practical_result === 'admis' || res.practical_result_2 === 'admis';
-
-            return !(hasTheoryPass && hasPracticalPass);
+    const weeklyReportEntries = useMemo(() => {
+        return incomeLedger.filter((entry) => {
+            const effectiveDate = getEntryEffectiveDate(entry);
+            if (!effectiveDate) return false;
+            return effectiveDate >= selectedWeekRange.start && effectiveDate <= selectedWeekRange.end;
         });
-    }, [students, examResults]);
+    }, [incomeLedger, selectedWeekRange]);
+
+    const weeklyReportTotal = useMemo(() => {
+        return weeklyReportEntries.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    }, [weeklyReportEntries]);
+
+    // جميع تلاميذ المؤسسة يبقون ظاهرين في القائمة حتى بعد النجاح
+    const activeStudents = useMemo(() => {
+        return students || [];
+    }, [students]);
 
     const categories = [
         { value: 'transport_exam', label: '🚗 نقل الامتحان', needsStudent: true, fixedAmount: null },
@@ -453,7 +494,7 @@ export default function HamzaFinancials({
                                 <div className="flex items-center gap-2">
                                     <Printer size={18} className="text-[#0F5A3E]" />
                                     <h3 className="text-sm sm:text-base font-black text-slate-800">
-                                        معاينة تقرير المداخيل (PDF)
+                                        معاينة تقرير المداخيل الأسبوعي (السبت → الجمعة)
                                     </h3>
                                 </div>
                                 <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
@@ -477,29 +518,54 @@ export default function HamzaFinancials({
                             </div>
 
                             <div id="income-pdf-report" className="p-4 sm:p-8 overflow-y-auto space-y-6 bg-white text-slate-900">
+                                {/* اختيار تاريخ لتحديد الأسبوع (السبت -> الجمعة) */}
+                                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
+                                    <div className="flex items-center gap-2.5 text-slate-800">
+                                        <Calendar size={18} className="text-[#0F5A3E] shrink-0" />
+                                        <div>
+                                            <p className="text-xs font-black">اختر تاريخاً من الأسبوع المطلوب:</p>
+                                            <p className="text-[11px] font-bold text-slate-500">
+                                                الأسبوع المحتسب: من السبت <span className="text-slate-900 font-black">{selectedWeekRange.start}</span> إلى الجمعة <span className="text-slate-900 font-black">{selectedWeekRange.end}</span>
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <input
+                                        type="date"
+                                        value={reportDate}
+                                        onChange={(e) => {
+                                            if (e.target.value) setReportDate(e.target.value);
+                                        }}
+                                        className="h-11 px-4 rounded-xl border border-slate-300 bg-white text-slate-900 font-black text-sm outline-none focus:border-[#0F5A3E] text-center"
+                                        style={{ direction: 'ltr' }}
+                                    />
+                                </div>
+
                                 <div className="border-b-2 border-slate-900 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                                     <div>
                                         <p className="text-xs font-bold text-slate-500">{agenceName}</p>
                                         <h1 className="text-xl sm:text-2xl font-black text-slate-900 mt-1">
-                                            تقرير المداخيل — القسم التطبيقي
+                                            تقرير المداخيل الأسبوعي — القسم التطبيقي
                                         </h1>
+                                        <p className="text-xs font-bold text-emerald-700 mt-1">
+                                            الفترة الأسبوعية: من السبت {selectedWeekRange.start} إلى الجمعة {selectedWeekRange.end}
+                                        </p>
                                     </div>
                                     <div className="text-xs font-bold text-slate-600">
-                                        تاريخ التقرير: {new Date().toLocaleDateString('fr-FR')}
+                                        التاريخ المختار: {reportDate}
                                     </div>
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                                     <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200">
-                                        <p className="text-xs font-bold text-emerald-800">مجموع المداخيل المسجلة</p>
+                                        <p className="text-xs font-bold text-emerald-800">مجموع مداخيل الأسبوع</p>
                                         <p className="text-2xl font-black text-emerald-700 mt-1">
-                                            {totalIncomeFromLedger} DH
+                                            {weeklyReportTotal} DH
                                         </p>
                                     </div>
                                     <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                                        <p className="text-xs font-bold text-slate-600">عدد العمليات</p>
+                                        <p className="text-xs font-bold text-slate-600">عدد العمليات في هذا الأسبوع</p>
                                         <p className="text-2xl font-black text-slate-900 mt-1">
-                                            {incomeLedger.length}
+                                            {weeklyReportEntries.length}
                                         </p>
                                     </div>
                                 </div>
@@ -516,7 +582,7 @@ export default function HamzaFinancials({
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-200">
-                                            {incomeLedger.map((entry, index) => (
+                                            {weeklyReportEntries.map((entry, index) => (
                                                 <tr key={entry.id || index} className="even:bg-slate-50/60">
                                                     <td className="py-3 px-3 sm:px-4 font-bold text-slate-500">{index + 1}</td>
                                                     <td className="py-3 px-3 sm:px-4 font-black text-slate-900">
@@ -537,10 +603,10 @@ export default function HamzaFinancials({
                                                     </td>
                                                 </tr>
                                             ))}
-                                            {incomeLedger.length === 0 && (
+                                            {weeklyReportEntries.length === 0 && (
                                                 <tr>
                                                     <td colSpan={5} className="py-8 text-center font-bold text-slate-400">
-                                                        لا توجد عمليات مدخول لعرضها
+                                                        لا توجد عمليات مدخول في هذا الأسبوع ({selectedWeekRange.start} → {selectedWeekRange.end})
                                                     </td>
                                                 </tr>
                                             )}
