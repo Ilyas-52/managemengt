@@ -1,6 +1,6 @@
 'use client';
-import { useMemo } from 'react'; // ✅ ضروري باش نرتبو بلا ما نقيسو الداتا الأصلية
-import { Trophy, User, History, AlertCircle, CalendarDays } from 'lucide-react';
+import { useMemo, useState } from 'react'; // ✅ ضروري باش نرتبو بلا ما نقيسو الداتا الأصلية
+import { Trophy, User, History, AlertCircle, CalendarDays, Trash2, RotateCcw } from 'lucide-react';
 import { generateWinnersPrint } from './PrintWinnersList';
 
 import { Student, ExamResult, Agency } from '@/types/dashboard';
@@ -16,16 +16,28 @@ interface Props {
 }
 
 export default function ManagerExams({ students, examResults, highlightedName, highlightExpiry, selectedAgency, instructorName, selectedDate }: Props) {
+    // إخفاء محلي من هذه الصفحة فقط دون المساس بقاعدة البيانات
+    const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
-    // 🚀 المسمار اللي طلبيني عليه: كنغربلو غير اللي عندهم تاريخ الامتحان وبلا ما نمسحو أي معلومة
+    const handleDismissFromPage = (id: string | number) => {
+        const key = String(id);
+        setDismissedIds((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    };
+
+    const handleRestoreDismissed = () => {
+        setDismissedIds([]);
+    };
+
+    // 🚀 المسمار اللي طلبيني عليه: كنغربلو غير اللي عندهم تاريخ الامتحان وكنرتبو من الأحدث للأقدم
     const filteredAndSortedStudents = useMemo(() => {
         return students
+            .filter(student => !dismissedIds.includes(String(student.id)))
             .filter(student => student.exam_date && student.exam_date.trim() !== '') // كيجيب غير اللي مبرمجين
             .sort((a, b) => {
-                // ترتيب من الأقرب للأبعد
-                return new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime();
+                // ترتيب تنازلي: آخر تاريخ (الأحدث) يطلع هو الأول وأول تاريخ (الأقدم) يطلع هو الأخير
+                return new Date(b.exam_date!).getTime() - new Date(a.exam_date!).getTime();
             });
-    }, [students]);
+    }, [students, dismissedIds]);
 
     return (
         <div className="w-full space-y-6 animate-in fade-in duration-700 font-bold italic tracking-tighter pb-32 text-right" dir="rtl">
@@ -33,11 +45,22 @@ export default function ManagerExams({ students, examResults, highlightedName, h
             {/* 🔝 بوطونات الطباعة (كتبقى كما هي) */}
             <div className="flex flex-col sm:flex-row justify-start items-center gap-4 px-2 no-print">
                 <button
+                    type="button"
                     onClick={() => generateWinnersPrint(filteredAndSortedStudents, examResults, selectedDate)}
-                    className="bg-emerald-600 border-2 border-emerald-700 text-white px-6 py-3 rounded-2xl text-[10px] font-black shadow-lg hover:bg-emerald-700 transition-all active:scale-95 flex items-center gap-2"
+                    className="bg-emerald-600 border-2 border-emerald-700 text-white px-6 py-3 rounded-2xl text-[10px] font-black shadow-lg hover:bg-emerald-700 transition-all active:scale-95 flex items-center gap-2 cursor-pointer"
                 >
                     <Trophy size={14} /> لائحة الناجحين (فقط)
                 </button>
+
+                {dismissedIds.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={handleRestoreDismissed}
+                        className="bg-slate-100 border border-slate-200 text-slate-700 px-4 py-2.5 rounded-2xl text-[10px] font-black hover:bg-slate-200 transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                        <RotateCcw size={13} /> إرجاع المحذوفين من هذه الصفحة ({dismissedIds.length})
+                    </button>
+                )}
             </div>
 
             {/* ── شبكة النتائج المفلترة ── */}
@@ -72,19 +95,31 @@ export default function ManagerExams({ students, examResults, highlightedName, h
                             <div className={`px-6 py-5 flex flex-col gap-2 border-b transition-colors 
                                     ${isWinner ? 'bg-emerald-50' : isTotalFailure ? 'bg-red-50' : 'bg-slate-50'}`}>
 
-                                <div className="flex justify-between items-center">
-                                    <div className="flex items-center gap-3">
-                                        <div className={`p-2 rounded-xl ${isWinner ? 'bg-emerald-500 text-white' : isTotalFailure ? 'bg-red-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
+                                <div className="flex justify-between items-center gap-2">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className={`p-2 rounded-xl shrink-0 ${isWinner ? 'bg-emerald-500 text-white' : isTotalFailure ? 'bg-red-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
                                             <User size={16} />
                                         </div>
-                                        <span className="text-[13px] font-black text-slate-900 uppercase tracking-tight">{name}</span>
+                                        <span className="text-[13px] font-black text-slate-900 uppercase tracking-tight truncate">{name}</span>
                                     </div>
 
-                                    {isWinner ? (
-                                        <Trophy size={14} className="text-emerald-500 animate-pulse" />
-                                    ) : isTotalFailure ? (
-                                        <AlertCircle size={14} className="text-red-500" />
-                                    ) : null}
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        {isWinner ? (
+                                            <Trophy size={14} className="text-emerald-500 animate-pulse" />
+                                        ) : isTotalFailure ? (
+                                            <AlertCircle size={14} className="text-red-500" />
+                                        ) : null}
+
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDismissFromPage(student.id)}
+                                            title="مسح من هذه الصفحة فقط"
+                                            className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[10px] font-black transition-all flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <Trash2 size={12} />
+                                            <span>مسح</span>
+                                        </button>
+                                    </div>
                                 </div>
 
                                 {/* ✅ الإضافة الجديدة: تاريخ الامتحان تحت السمية بواضح */}

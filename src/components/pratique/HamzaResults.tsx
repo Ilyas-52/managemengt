@@ -66,7 +66,7 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                     (student.exam_date && student.exam_date.trim() !== '') &&
                     (student.agence_id === selectedAgency?.id)
                 )
-                .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime())
+                .sort((a, b) => new Date(b.exam_date!).getTime() - new Date(a.exam_date!).getTime())
                 .map((student) => {
                     const name = `${student.first_name} ${student.last_name}`;
                     const dbRecord = (examResults.find(r => r.student_id === student.id) || {}) as Partial<ExamResult> & { success_date?: string };

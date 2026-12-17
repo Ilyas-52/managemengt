@@ -7,7 +7,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import ManagerGPRS from '@/components/manager/ManagerGPRS';
 import ManagerMotoA from '@/components/manager/ManagerMotoA';
 import ManagerHeavyCDE from '@/components/manager/ManagerHeavyCDE';
-import ManagerHeavyExamsByAgency from '@/components/manager/ManagerHeavyExamsByAgency';
+import ManagerHeavyExamsByAgency, { HeavyExamCategoryFilter } from '@/components/manager/ManagerHeavyExamsByAgency';
 import { Search, ShieldCheck, Clock, Scale, Menu, X, Calendar, Car, ChevronDown, Gauge, LogOut, AlertTriangle } from 'lucide-react';
 
 // استيراد الشقوف
@@ -117,6 +117,8 @@ export default function ManagerTerminal() {
     const [showNathariSub, setShowNathariSub] = useState(false);
     const [showAgenciesMenu, setShowAgenciesMenu] = useState(false);
     const [expandedAgencyId, setExpandedAgencyId] = useState<string | null>(() => readPersistedState().expandedAgencyId ?? null);
+    const [showHeavyExamsMenu, setShowHeavyExamsMenu] = useState(false);
+    const [heavyExamCategory, setHeavyExamCategory] = useState<HeavyExamCategoryFilter>(() => readPersistedState().heavyExamCategory ?? 'CDE');
 
     const [students, setStudents] = useState<Student[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
@@ -444,15 +446,16 @@ export default function ManagerTerminal() {
             activeNathariTab,
             selectedAgency,
             expandedAgencyId,
+            heavyExamCategory,
         };
         writePersistedState(state);
 
-        const historyState = { activeStaff, activeSubTab, activeNathariTab, agencyId: selectedAgency.id, expandedAgencyId };
+        const historyState = { activeStaff, activeSubTab, activeNathariTab, agencyId: selectedAgency.id, expandedAgencyId, heavyExamCategory };
 
         if (window.history.state?.agencyId !== selectedAgency.id || window.history.state?.activeSubTab !== activeSubTab) {
             window.history.pushState(historyState, '');
         }
-    }, [activeStaff, activeSubTab, activeNathariTab, selectedAgency, expandedAgencyId, isIntroLoading]);
+    }, [activeStaff, activeSubTab, activeNathariTab, selectedAgency, expandedAgencyId, heavyExamCategory, isIntroLoading]);
 
     useEffect(() => {
         const handlePopState = (e: PopStateEvent) => {
@@ -462,6 +465,7 @@ export default function ManagerTerminal() {
             if (s.activeSubTab) setActiveSubTab(s.activeSubTab);
             if (s.activeNathariTab) setActiveNathariTab(s.activeNathariTab);
             if (s.expandedAgencyId !== undefined) setExpandedAgencyId(s.expandedAgencyId);
+            if (s.heavyExamCategory) setHeavyExamCategory(s.heavyExamCategory);
             if (s.agencyId && agencies.length > 0) {
                 const match = agencies.find(a => a.id === s.agencyId);
                 if (match) setSelectedAgency(match);
@@ -491,6 +495,18 @@ export default function ManagerTerminal() {
             return fullName.includes(term);
         });
     }, [students, searchTerm]);
+
+    const handleSelectHeavyCategory = (category: HeavyExamCategoryFilter, closeMobileDrawer = false) => {
+        const boudinar = agencies.find(a => a.name === 'Boudinar');
+        if (boudinar) setSelectedAgency(boudinar);
+        setHeavyExamCategory(category);
+        setActiveStaff('Hamza');
+        setActiveSubTab('exams-truck');
+        setShowNathariSub(false);
+        setShowHamzaSub(false);
+        setShowAgenciesMenu(false);
+        if (closeMobileDrawer) setIsSidebarOpen(false);
+    };
 
     if (!isMounted) {
         return (
@@ -636,22 +652,42 @@ export default function ManagerTerminal() {
                         )}
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => {
-                            const boudinar = agencies.find(a => a.name === 'Boudinar');
-                            if (boudinar) setSelectedAgency(boudinar);
-                            setActiveStaff('Hamza');
-                            setActiveSubTab('exams-truck');
-                            setShowNathariSub(false);
-                            setShowHamzaSub(false);
-                            setShowAgenciesMenu(false);
-                        }}
-                        className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
-                            ${activeSubTab === 'exams-truck' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
-                    >
-                        <span className="flex items-center gap-2">🚛 امتحانات الوزن الثقيل</span>
-                    </button>
+                    <div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setShowHeavyExamsMenu(prev => !prev);
+                                setShowNathariSub(false);
+                                setShowHamzaSub(false);
+                                setShowAgenciesMenu(false);
+                            }}
+                            className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
+                                ${activeSubTab === 'exams-truck' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
+                        >
+                            <span className="flex items-center gap-2">🚛 امتحانات الوزن الثقيل</span>
+                            <ChevronDown size={16} className={`transition-transform duration-300 ${showHeavyExamsMenu ? 'rotate-180' : ''}`} />
+                        </button>
+                        {showHeavyExamsMenu && (
+                            <div className="mr-4 pr-4 border-r-2 border-slate-200 flex flex-col gap-1.5 py-2 mt-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => handleSelectHeavyCategory('A')}
+                                    className={`flex items-center justify-between p-3 rounded-xl text-[11px] font-black transition-all text-right ${activeSubTab === 'exams-truck' && heavyExamCategory === 'A' ? 'bg-[#0F5A3E] text-white shadow-sm' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                                >
+                                    <span>🏍️ امتحانات A</span>
+                                    <span className="text-[9px] opacity-80">A</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleSelectHeavyCategory('CDE')}
+                                    className={`flex items-center justify-between p-3 rounded-xl text-[11px] font-black transition-all text-right ${activeSubTab === 'exams-truck' && heavyExamCategory === 'CDE' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                                >
+                                    <span>🚛 امتحانات C, D, E</span>
+                                    <span className="text-[9px] opacity-80">CDE</span>
+                                </button>
+                            </div>
+                        )}
+                    </div>
 
                     <button
                         type="button"
@@ -662,6 +698,7 @@ export default function ManagerTerminal() {
                             setActiveSubTab('gprs');
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
+                            setShowHeavyExamsMenu(false);
                             setShowAgenciesMenu(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
@@ -677,6 +714,7 @@ export default function ManagerTerminal() {
                             setActiveStaff('holidays');
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
+                            setShowHeavyExamsMenu(false);
                             setShowAgenciesMenu(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
@@ -695,6 +733,7 @@ export default function ManagerTerminal() {
                                 refreshFleetAlertStatus();
                                 setShowNathariSub(false);
                                 setShowHamzaSub(false);
+                                setShowHeavyExamsMenu(false);
                                 setShowAgenciesMenu(false);
                             }}
                             className="w-full flex items-center justify-between px-4 py-2.5 rounded-[18px] bg-rose-600 text-white border border-rose-500 shadow-md shadow-rose-600/30 animate-pulse cursor-pointer transition-all hover:bg-rose-700"
@@ -717,6 +756,7 @@ export default function ManagerTerminal() {
                             refreshFleetAlertStatus();
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
+                            setShowHeavyExamsMenu(false);
                             setShowAgenciesMenu(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
@@ -739,6 +779,7 @@ export default function ManagerTerminal() {
                             setActiveStaff('penalties');
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
+                            setShowHeavyExamsMenu(false);
                             setShowAgenciesMenu(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
@@ -756,6 +797,7 @@ export default function ManagerTerminal() {
                             setActiveStaff('fleetOperations');
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
+                            setShowHeavyExamsMenu(false);
                             setShowAgenciesMenu(false);
                             setIsSidebarOpen(false);
                         }}
@@ -771,6 +813,7 @@ export default function ManagerTerminal() {
                             setActiveStaff('extraHours');
                             setShowNathariSub(false);
                             setShowHamzaSub(false);
+                            setShowHeavyExamsMenu(false);
                             setShowAgenciesMenu(false);
                         }}
                         className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all mt-2
@@ -903,7 +946,6 @@ export default function ManagerTerminal() {
                                     </div>
                                 </div>
                             )}
-
                             <ManagerFleet />
                         </div>
                     ) : activeStaff === 'penalties' ? (
@@ -935,7 +977,7 @@ export default function ManagerTerminal() {
                                     {activeSubTab === 'cash' && <ManagerCash balance={hamzaLogistics.balance || 0} ledger={hamzaLedger} previousBalance={previousBalance} selectedAgency={selectedAgency} instructorName={practicalInstructor} />}
                                     {(activeSubTab === 'exams-car' || activeSubTab === 'exams') && <ManagerExams students={filteredStudents} examResults={examResults} highlightedName={null} highlightExpiry={0} selectedAgency={selectedAgency} instructorName={practicalInstructor} selectedDate={selectedDate} />}
                                     {activeSubTab === 'gprs' && selectedAgency?.name === 'Boudinar' && <ManagerGPRS weekDate={selectedDate} selectedAgency={selectedAgency} />}
-                                    {activeSubTab === 'exams-truck' && <ManagerHeavyExamsByAgency agencies={agencies} searchTerm={searchTerm} />}
+                                    {activeSubTab === 'exams-truck' && <ManagerHeavyExamsByAgency agencies={agencies} searchTerm={searchTerm} categoryFilter={heavyExamCategory} />}
                                 </div>
                             )}
                         </div>
@@ -1072,23 +1114,42 @@ export default function ManagerTerminal() {
                                 )}
                             </div>
 
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const boudinar = agencies.find(a => a.name === 'Boudinar');
-                                    if (boudinar) setSelectedAgency(boudinar);
-                                    setActiveStaff('Hamza');
-                                    setActiveSubTab('exams-truck');
-                                    setShowNathariSub(false);
-                                    setShowHamzaSub(false);
-                                    setShowAgenciesMenu(false);
-                                    setIsSidebarOpen(false);
-                                }}
-                                className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
-                                    ${activeSubTab === 'exams-truck' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
-                            >
-                                <span className="flex items-center gap-2">🚛 امتحانات الوزن الثقيل</span>
-                            </button>
+                            <div>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowHeavyExamsMenu(prev => !prev);
+                                        setShowNathariSub(false);
+                                        setShowHamzaSub(false);
+                                        setShowAgenciesMenu(false);
+                                    }}
+                                    className={`w-full flex items-center justify-between p-5 rounded-[25px] border-2 font-black italic transition-all
+                                        ${activeSubTab === 'exams-truck' ? 'bg-slate-900 text-white border-slate-900 shadow-lg' : 'bg-slate-50 text-slate-500 border-transparent hover:bg-slate-100'}`}
+                                >
+                                    <span className="flex items-center gap-2">🚛 امتحانات الوزن الثقيل</span>
+                                    <ChevronDown size={16} className={`transition-transform duration-300 ${showHeavyExamsMenu ? 'rotate-180' : ''}`} />
+                                </button>
+                                {showHeavyExamsMenu && (
+                                    <div className="mr-4 pr-4 border-r-2 border-slate-200 flex flex-col gap-1.5 py-2 mt-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSelectHeavyCategory('A', true)}
+                                            className={`flex items-center justify-between p-3 rounded-xl text-[11px] font-black transition-all text-right ${activeSubTab === 'exams-truck' && heavyExamCategory === 'A' ? 'bg-[#0F5A3E] text-white shadow-sm' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                                        >
+                                            <span>🏍️ امتحانات A</span>
+                                            <span className="text-[9px] opacity-80">A</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSelectHeavyCategory('CDE', true)}
+                                            className={`flex items-center justify-between p-3 rounded-xl text-[11px] font-black transition-all text-right ${activeSubTab === 'exams-truck' && heavyExamCategory === 'CDE' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                                        >
+                                            <span>🚛 امتحانات C, D, E</span>
+                                            <span className="text-[9px] opacity-80">CDE</span>
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
 
                             <button
                                 type="button"
@@ -1099,6 +1160,7 @@ export default function ManagerTerminal() {
                                     setActiveSubTab('gprs');
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
+                                    setShowHeavyExamsMenu(false);
                                     setShowAgenciesMenu(false);
                                     setIsSidebarOpen(false);
                                 }}
@@ -1115,6 +1177,7 @@ export default function ManagerTerminal() {
                                     setActiveStaff('holidays');
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
+                                    setShowHeavyExamsMenu(false);
                                     setShowAgenciesMenu(false);
                                     setIsSidebarOpen(false);
                                 }}
@@ -1133,6 +1196,7 @@ export default function ManagerTerminal() {
                                     refreshFleetAlertStatus();
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
+                                    setShowHeavyExamsMenu(false);
                                     setShowAgenciesMenu(false);
                                     setIsSidebarOpen(false);
                                 }}
@@ -1156,6 +1220,7 @@ export default function ManagerTerminal() {
                                     setActiveStaff('penalties');
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
+                                    setShowHeavyExamsMenu(false);
                                     setShowAgenciesMenu(false);
                                     setIsSidebarOpen(false);
                                 }}
@@ -1174,6 +1239,7 @@ export default function ManagerTerminal() {
                                     setActiveStaff('fleetOperations');
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
+                                    setShowHeavyExamsMenu(false);
                                     setShowAgenciesMenu(false);
                                     setIsSidebarOpen(false);
                                 }}
@@ -1195,6 +1261,7 @@ export default function ManagerTerminal() {
                                     setActiveStaff('extraHours');
                                     setShowNathariSub(false);
                                     setShowHamzaSub(false);
+                                    setShowHeavyExamsMenu(false);
                                     setShowAgenciesMenu(false);
                                     setIsSidebarOpen(false);
                                 }}

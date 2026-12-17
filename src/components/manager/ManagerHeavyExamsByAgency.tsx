@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Agency, ExamResult } from '@/types/dashboard';
-import { Eye, GraduationCap, Car, CheckCircle2, AlertCircle, Clock, Building2 } from 'lucide-react';
+import { GraduationCap, Car, CheckCircle2, AlertCircle, Clock, Building2, Trash2, RotateCcw } from 'lucide-react';
+
+export type HeavyExamCategoryFilter = 'A' | 'CDE';
 
 interface ManagerHeavyExamsByAgencyProps {
   agencies: Agency[];
   searchTerm?: string;
+  categoryFilter?: HeavyExamCategoryFilter;
 }
 
 interface HeavyCandidateRow {
@@ -76,14 +79,25 @@ const formatAgencyLabel = (name: string) => {
   return String(name || '').trim() || 'وكالة';
 };
 
+const matchesCategoryFilter = (licenseRaw: unknown, categoryFilter: HeavyExamCategoryFilter): boolean => {
+  const license = String(licenseRaw || '').trim().toUpperCase();
+  if (categoryFilter === 'A') {
+    return license === 'A';
+  }
+  return license === 'C' || license === 'D' || license === 'E';
+};
+
 export default function ManagerHeavyExamsByAgency({
   agencies,
   searchTerm = '',
+  categoryFilter = 'CDE',
 }: ManagerHeavyExamsByAgencyProps) {
   const [truckStudents, setTruckStudents] = useState<any[]>([]);
   const [examResults, setExamResults] = useState<ExamResult[]>([]);
   const [selectedAgencyId, setSelectedAgencyId] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
+  // مسح محلي من هذه الصفحة فقط دون المساس بقاعدة البيانات أو أي صفحة أخرى
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
   const fourAgencies = useMemo(() => {
     const list = Array.isArray(agencies) ? agencies : [];
@@ -176,6 +190,14 @@ export default function ManagerHeavyExamsByAgency({
     [agencies]
   );
 
+  const handleDismissFromPage = (id: string) => {
+    setDismissedIds((prev) => (prev.includes(String(id)) ? prev : [...prev, String(id)]));
+  };
+
+  const handleRestoreDismissed = () => {
+    setDismissedIds([]);
+  };
+
   const candidatesForSelectedAgency = useMemo((): HeavyCandidateRow[] => {
     if (!selectedAgencyId) return [];
 
@@ -184,8 +206,8 @@ export default function ManagerHeavyExamsByAgency({
 
     return (truckStudents || [])
       .filter((s) => {
-        const license = String(s?.license_type || '').trim().toUpperCase();
-        if (!['A', 'C', 'D', 'E'].includes(license)) return false;
+        if (dismissedIds.includes(String(s?.id))) return false;
+        if (!matchesCategoryFilter(s?.license_type, categoryFilter)) return false;
 
         const hasExamDate = Boolean(String(s?.exam_date || '').trim());
         if (!hasExamDate) return false;
@@ -194,7 +216,8 @@ export default function ManagerHeavyExamsByAgency({
 
         if (!term) return true;
         const fullName = `${s?.first_name || ''} ${s?.last_name || ''}`.toLowerCase();
-        return fullName.includes(term) || license.toLowerCase().includes(term);
+        const license = String(s?.license_type || '').toLowerCase();
+        return fullName.includes(term) || license.includes(term);
       })
       .map((s) => {
         const notesParsed = parseExamNotes(s?.notes, s?.exam_date);
@@ -261,34 +284,44 @@ export default function ManagerHeavyExamsByAgency({
         };
       })
       .sort((a, b) => new Date(a.theory_date || a.exam_date || 0).getTime() - new Date(b.theory_date || b.exam_date || 0).getTime());
-  }, [truckStudents, examResults, selectedAgencyId, fourAgencies, searchTerm, agencyNameMap, matchesAgency]);
+  }, [truckStudents, examResults, selectedAgencyId, fourAgencies, searchTerm, categoryFilter, agencyNameMap, matchesAgency, dismissedIds]);
 
   const countByAgency = useMemo(() => {
     const counts: Record<string, number> = {};
     fourAgencies.forEach((ag) => {
       counts[String(ag.id)] = (truckStudents || []).filter((s) => {
-        const license = String(s?.license_type || '').trim().toUpperCase();
+        if (dismissedIds.includes(String(s?.id))) return false;
+        if (!matchesCategoryFilter(s?.license_type, categoryFilter)) return false;
         const hasDate = Boolean(String(s?.exam_date || '').trim());
-        if (!['A', 'C', 'D', 'E'].includes(license) || !hasDate) return false;
+        if (!hasDate) return false;
         return matchesAgency(s, ag);
       }).length;
     });
     return counts;
-  }, [fourAgencies, truckStudents, matchesAgency]);
+  }, [fourAgencies, truckStudents, categoryFilter, matchesAgency, dismissedIds]);
 
   const activeAgencyObj = fourAgencies.find((a) => String(a.id) === String(selectedAgencyId));
+  const categoryTitle = categoryFilter === 'A' ? 'امتحانات الصنف A فقط' : 'امتحانات الأصناف C, D, E فقط';
 
   return (
     <div className="bg-white/90 backdrop-blur-md border border-slate-200 rounded-[35px] p-6 sm:p-8 shadow-xl space-y-6 text-right" dir="rtl">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 flex items-center gap-2.5">
-            <span>🚛 امتحانات الوزن الثقيل والدراجات (A, C, D, E) — حسب الوكالات</span>
+            <span>🚛 {categoryTitle} — حسب الوكالات</span>
           </h2>
-         
         </div>
 
-        
+        {dismissedIds.length > 0 && (
+          <button
+            type="button"
+            onClick={handleRestoreDismissed}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition-all cursor-pointer self-start md:self-auto"
+          >
+            <RotateCcw size={14} />
+            <span>إرجاع المحذوفين من هذه الصفحة ({dismissedIds.length})</span>
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -330,7 +363,7 @@ export default function ManagerHeavyExamsByAgency({
         <div className="py-16 flex flex-col items-center justify-center bg-slate-50 rounded-[30px] border-2 border-dashed border-slate-200 text-center px-4">
           <Clock size={36} className="text-slate-300 mb-3" />
           <p className="text-sm font-black text-slate-500">
-            لا توجد امتحانات مبرمجة حالياً لوكالة {activeAgencyObj ? formatAgencyLabel(activeAgencyObj.name) : 'المحددة'}
+            لا توجد امتحانات مبرمجة حالياً ({categoryFilter === 'A' ? 'صنف A فقط' : 'أصناف C, D, E فقط'}) لوكالة {activeAgencyObj ? formatAgencyLabel(activeAgencyObj.name) : 'المحددة'}
           </p>
         </div>
       ) : (
@@ -384,12 +417,23 @@ export default function ManagerHeavyExamsByAgency({
                     </div>
                   </div>
 
-                  {showFinalBadge && (
-                    <span className={`px-3 py-1.5 rounded-xl text-[10px] font-black flex items-center gap-1 shrink-0 ${badgeStyle}`}>
-                      {isWinner ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
-                      <span>{badgeLabel}</span>
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {showFinalBadge && (
+                      <span className={`px-3 py-1.5 rounded-xl text-[10px] font-black flex items-center gap-1 ${badgeStyle}`}>
+                        {isWinner ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                        <span>{badgeLabel}</span>
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDismissFromPage(st.id)}
+                      title="مسح من هذه الصفحة فقط"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white text-[10px] font-black transition-all cursor-pointer border border-rose-200"
+                    >
+                      <Trash2 size={13} />
+                      <span>مسح</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="p-5 space-y-4 text-xs">
