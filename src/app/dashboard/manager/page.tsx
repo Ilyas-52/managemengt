@@ -137,6 +137,7 @@ export default function ManagerTerminal() {
     const [fleetAlertCount, setFleetAlertCount] = useState<number>(0);
     const [fleetAlerts, setFleetAlerts] = useState<FleetAlertItem[]>([]);
     const [showFleetAlertsBanner, setShowFleetAlertsBanner] = useState<boolean>(true);
+    const [activeFleetView, setActiveFleetView] = useState<'alerts' | 'fleet'>('fleet');
 
     const practicalInstructor = useMemo(() => {
         const agencyName = (selectedAgency?.name || '').toUpperCase();
@@ -729,6 +730,7 @@ export default function ManagerTerminal() {
                             type="button"
                             onClick={() => {
                                 setActiveStaff('fleet');
+                                setActiveFleetView('alerts');
                                 setShowFleetAlertsBanner(true);
                                 refreshFleetAlertStatus();
                                 setShowNathariSub(false);
@@ -752,6 +754,7 @@ export default function ManagerTerminal() {
                         type="button"
                         onClick={() => {
                             setActiveStaff('fleet');
+                            setActiveFleetView(fleetAlertCount > 0 ? 'alerts' : 'fleet');
                             setShowFleetAlertsBanner(true);
                             refreshFleetAlertStatus();
                             setShowNathariSub(false);
@@ -765,12 +768,21 @@ export default function ManagerTerminal() {
                                     ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-600/30'
                                     : 'bg-rose-50 text-rose-700 border-rose-500 shadow-sm shadow-rose-500/20 hover:bg-rose-100'
                                 : activeStaff === 'fleet'
-                                    ? 'bg-[#0F5A3E] text-white border-[#0F5A3E] shadow-lg'
-                                    : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-lg shadow-emerald-600/25'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-500 hover:bg-emerald-100'
                             }`}
                     >
                         <span className="flex items-center gap-2"> تسيير مصاريف الصيانة للسيارات </span>
-                        <Car size={16} />
+                        <span className="flex items-center gap-1.5">
+                            {fleetAlertCount > 0 && (
+                                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full leading-none ${
+                                    activeStaff === 'fleet' ? 'bg-white text-rose-600' : 'bg-rose-600 text-white'
+                                }`}>
+                                    {fleetAlertCount}
+                                </span>
+                            )}
+                            <Car size={16} />
+                        </span>
                     </button>
 
                     <button
@@ -902,51 +914,130 @@ export default function ManagerTerminal() {
                         </div>
                     ) : activeStaff === 'fleet' ? (
                         <div className="max-w-[1600px] mx-auto space-y-5">
-                            {fleetAlerts.length > 0 && showFleetAlertsBanner && (
-                                <div className="bg-rose-50 border-2 border-rose-500/80 rounded-[24px] p-4 sm:p-5 shadow-md">
-                                    <div className="flex items-center justify-between gap-3 mb-3">
-                                        <div className="flex items-center gap-2.5 text-rose-700">
-                                            <AlertTriangle size={20} className="shrink-0 animate-pulse" />
-                                            <h3 className="text-sm sm:text-base font-black italic">
-                                                رسائل تنبيهات الصيانة النشطة ({fleetAlerts.length}) — جميع الوكالات والسيارات
+                            <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-[24px] border border-slate-200 shadow-xs">
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveFleetView('alerts')}
+                                        className={`px-4 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 ${
+                                            activeFleetView === 'alerts'
+                                                ? fleetAlertCount > 0
+                                                    ? 'bg-rose-600 text-white shadow-md'
+                                                    : 'bg-emerald-600 text-white shadow-md'
+                                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                        }`}
+                                    >
+                                        <AlertTriangle size={15} />
+                                        <span>التنبيهات ({fleetAlertCount})</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveFleetView('fleet')}
+                                        className={`px-4 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 ${
+                                            activeFleetView === 'fleet'
+                                                ? 'bg-slate-900 text-white shadow-md'
+                                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                        }`}
+                                    >
+                                        <Car size={15} />
+                                        <span>تحديث وتسيير الأسطول</span>
+                                    </button>
+                                </div>
+
+                                {fleetAlertCount === 0 && (
+                                    <span className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-300 text-xs font-black">
+                                        ✅ لا توجد تنبيهات — كلشي خضر ومزيان
+                                    </span>
+                                )}
+                            </div>
+
+                            {activeFleetView === 'alerts' ? (
+                                <div className="bg-white border-2 border-slate-200 rounded-[28px] p-5 sm:p-6 shadow-sm space-y-4">
+                                    <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                                        <div className="flex items-center gap-2.5">
+                                            <AlertTriangle
+                                                size={20}
+                                                className={fleetAlertCount > 0 ? 'text-rose-600 animate-pulse' : 'text-emerald-600'}
+                                            />
+                                            <h3 className="text-sm sm:text-base font-black italic text-slate-900">
+                                                صفحة التنبيهات ({fleetAlertCount}) — جميع الوكالات والسيارات
                                             </h3>
                                         </div>
                                         <button
                                             type="button"
-                                            onClick={() => setShowFleetAlertsBanner(false)}
-                                            className="p-1.5 rounded-xl bg-white/90 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors"
-                                            title="إخفاء مؤقت"
+                                            onClick={() => setActiveFleetView('fleet')}
+                                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-colors"
                                         >
-                                            <X size={16} />
+                                            الذهاب لتحديث البيانات
                                         </button>
                                     </div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                        {fleetAlerts.map(alert => (
-                                            <div
-                                                key={alert.id}
-                                                className={`rounded-2xl p-3.5 bg-white border flex items-start justify-between gap-3 shadow-xs ${
-                                                    alert.severity === 'danger' ? 'border-rose-400' : 'border-amber-400'
-                                                }`}
-                                            >
-                                                <div className="space-y-1 text-right">
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <span className={`text-xs font-black ${alert.severity === 'danger' ? 'text-rose-700' : 'text-amber-700'}`}>
-                                                            {alert.title}
-                                                        </span>
-                                                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-black">
-                                                            {alert.kind === 'vidange' ? 'فيدونج' : 'وثيقة'}
-                                                        </span>
+
+                                    {fleetAlerts.length === 0 ? (
+                                        <div className="p-8 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-center space-y-2">
+                                            <p className="text-sm font-black">✅ جميع السيارات والوثائق والفيدونج في وضعية سليمة (0 تنبيه)</p>
+                                            <p className="text-xs font-bold opacity-80">الزر في القائمة الجانبية باللون الأخضر.</p>
+                                        </div>
+                                    ) : (
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                            {fleetAlerts.map(alert => (
+                                                <div
+                                                    key={alert.id}
+                                                    className={`rounded-2xl p-4 bg-white border-2 flex items-start justify-between gap-3 shadow-xs ${
+                                                        alert.severity === 'danger' ? 'border-rose-400' : 'border-amber-400'
+                                                    }`}
+                                                >
+                                                    <div className="space-y-1 text-right">
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <span className={`text-xs font-black ${alert.severity === 'danger' ? 'text-rose-700' : 'text-amber-700'}`}>
+                                                                {alert.title}
+                                                            </span>
+                                                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-black">
+                                                                {alert.kind === 'vidange' ? 'فيدونج' : 'وثيقة'}
+                                                            </span>
+                                                        </div>
+                                                        <p className="text-xs font-bold text-slate-700 leading-relaxed normal-case">
+                                                            {alert.message}
+                                                        </p>
                                                     </div>
-                                                    <p className="text-xs font-bold text-slate-700 leading-relaxed normal-case">
-                                                        {alert.message}
-                                                    </p>
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setActiveFleetView('fleet')}
+                                                        className="shrink-0 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black transition-colors"
+                                                    >
+                                                        Update
+                                                    </button>
                                                 </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="space-y-5">
+                                    {fleetAlerts.length > 0 && showFleetAlertsBanner && (
+                                        <div className="bg-rose-50 border-2 border-rose-500/80 rounded-[24px] p-4 sm:p-5 shadow-md">
+                                            <div className="flex items-center justify-between gap-3 mb-2">
+                                                <div className="flex items-center gap-2 text-rose-700">
+                                                    <AlertTriangle size={18} className="shrink-0 animate-pulse" />
+                                                    <h3 className="text-xs sm:text-sm font-black italic">
+                                                        مازال كاين ({fleetAlertCount}) تنبيه نشط — قم بتحديث الفيدونج أو الوثيقة ليصبح أخضر
+                                                    </h3>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowFleetAlertsBanner(false)}
+                                                    className="p-1.5 rounded-xl bg-white/90 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors"
+                                                    title="إخفاء مؤقت"
+                                                >
+                                                    <X size={16} />
+                                                </button>
                                             </div>
-                                        ))}
-                                    </div>
+                                        </div>
+                                    )}
+                                    <ManagerFleet />
                                 </div>
                             )}
-                            <ManagerFleet />
                         </div>
                     ) : activeStaff === 'penalties' ? (
                         <div className="max-w-[1600px] mx-auto">
@@ -1188,10 +1279,37 @@ export default function ManagerTerminal() {
                                 <Calendar size={16} />
                             </button>
 
+                            {fleetAlertCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setActiveStaff('fleet');
+                                        setActiveFleetView('alerts');
+                                        setShowFleetAlertsBanner(true);
+                                        refreshFleetAlertStatus();
+                                        setShowNathariSub(false);
+                                        setShowHamzaSub(false);
+                                        setShowHeavyExamsMenu(false);
+                                        setShowAgenciesMenu(false);
+                                        setIsSidebarOpen(false);
+                                    }}
+                                    className="w-full flex items-center justify-between px-4 py-2.5 rounded-[18px] bg-rose-600 text-white border border-rose-500 shadow-md shadow-rose-600/30 animate-pulse cursor-pointer transition-all hover:bg-rose-700"
+                                >
+                                    <span className="flex items-center gap-2 text-[10px] font-black">
+                                        <AlertTriangle size={14} className="shrink-0" />
+                                        <span>تنبيه صيانة السيارة</span>
+                                    </span>
+                                    <span className="bg-white text-rose-600 text-[10px] font-black px-2 py-0.5 rounded-full leading-none">
+                                        {fleetAlertCount}
+                                    </span>
+                                </button>
+                            )}
+
                             <button
                                 type="button"
                                 onClick={() => {
                                     setActiveStaff('fleet');
+                                    setActiveFleetView(fleetAlertCount > 0 ? 'alerts' : 'fleet');
                                     setShowFleetAlertsBanner(true);
                                     refreshFleetAlertStatus();
                                     setShowNathariSub(false);
@@ -1206,12 +1324,21 @@ export default function ManagerTerminal() {
                                             ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-600/30'
                                             : 'bg-rose-50 text-rose-700 border-rose-500 shadow-sm shadow-rose-500/20 hover:bg-rose-100'
                                         : activeStaff === 'fleet'
-                                            ? 'bg-[#0F5A3E] text-white border-[#0F5A3E] shadow-lg'
-                                            : 'bg-slate-50 text-slate-500 border-transparent hover:bg-emerald-50'
+                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-lg shadow-emerald-600/25'
+                                            : 'bg-emerald-50 text-emerald-700 border-emerald-500 hover:bg-emerald-100'
                                     }`}
                             >
                                 <span className="flex items-center gap-2"> تسيير مصاريف الصيانة للسيارات </span>
-                                <Car size={16} />
+                                <span className="flex items-center gap-1.5">
+                                    {fleetAlertCount > 0 && (
+                                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-full leading-none ${
+                                            activeStaff === 'fleet' ? 'bg-white text-rose-600' : 'bg-rose-600 text-white'
+                                        }`}>
+                                            {fleetAlertCount}
+                                        </span>
+                                    )}
+                                    <Car size={16} />
+                                </span>
                             </button>
 
                             <button
@@ -1560,7 +1687,13 @@ function ManagerFleetOperations() {
                             </tr>
                         ) : (
                             records.map(row => (
-                                <FleetRow key={row.id} row={row} onSave={handleSave} onDelete={handleDeleteFleet} onEdit={handleEditFleet} />
+                                <FleetRow
+                                    key={row.id}
+                                    row={row}
+                                    onSave={handleSave}
+                                    onDelete={handleDeleteFleet}
+                                    onEdit={handleEditFleet}
+                                />
                             ))
                         )}
                     </tbody>
@@ -1569,7 +1702,7 @@ function ManagerFleetOperations() {
 
             {isFleetModalOpen && (
                 <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl w-full max-w-lg border border-slate-200 text-right">
+                    <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl w-full max-w-lg border border-slate-200 text-right max-h-[90vh] overflow-y-auto">
                         <div className="flex justify-between items-center mb-6">
                             <h2 className="text-xl font-black text-slate-800">📋 طلب تسليم أو إرجاع سيارة</h2>
                             <button
@@ -1602,7 +1735,12 @@ function ManagerFleetOperations() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">السيارة</label>
-                                    <select required value={fleetFormData.vehicle_name} onChange={(e) => setFleetFormData({ ...fleetFormData, vehicle_name: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 cursor-pointer">
+                                    <select
+                                        required
+                                        value={fleetFormData.vehicle_name}
+                                        onChange={(e) => setFleetFormData({ ...fleetFormData, vehicle_name: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 cursor-pointer"
+                                    >
                                         <option value="Clio">Clio</option>
                                         <option value="Peugeot">Peugeot</option>
                                         <option value="Opel">Opel</option>
@@ -1614,33 +1752,73 @@ function ManagerFleetOperations() {
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">
                                         {fleetFormData.action_type === 'handover' ? '👤 المسؤول عن التسليم (مِن)' : '👤 السائق لي جاب السيارة (مِن)'}
                                     </label>
-                                    <input type="text" required value={fleetFormData.operator_name} onChange={(e) => setFleetFormData({ ...fleetFormData, operator_name: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="مثال: يونس، حمزة، بلال..." />
+                                    <input
+                                        type="text"
+                                        required
+                                        value={fleetFormData.operator_name}
+                                        onChange={(e) => setFleetFormData({ ...fleetFormData, operator_name: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                        placeholder="مثال: يونس، حمزة، بلال..."
+                                    />
                                 </div>
                                 <div>
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">
                                         {fleetFormData.action_type === 'handover' ? '👤 السائق لي شد السيارة (إلى)' : '👤 المسؤول لي استلم السيارة (إلى)'}
                                     </label>
-                                    <input type="text" required value={fleetFormData.counterparty_name} onChange={(e) => setFleetFormData({ ...fleetFormData, counterparty_name: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="مثال: بلال، يونس..." />
+                                    <input
+                                        type="text"
+                                        required
+                                        value={fleetFormData.counterparty_name}
+                                        onChange={(e) => setFleetFormData({ ...fleetFormData, counterparty_name: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                        placeholder="مثال: بلال، يونس..."
+                                    />
                                 </div>
                                 <div>
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">التاريخ</label>
-                                    <input type="date" required value={fleetFormData.log_date} onChange={(e) => setFleetFormData({ ...fleetFormData, log_date: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 cursor-pointer" />
+                                    <input
+                                        type="date"
+                                        required
+                                        value={fleetFormData.log_date}
+                                        onChange={(e) => setFleetFormData({ ...fleetFormData, log_date: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 cursor-pointer"
+                                    />
                                 </div>
                                 <div>
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">الوقت</label>
-                                    <input type="time" required value={fleetFormData.log_time} onChange={(e) => setFleetFormData({ ...fleetFormData, log_time: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 cursor-pointer" />
+                                    <input
+                                        type="time"
+                                        required
+                                        value={fleetFormData.log_time}
+                                        onChange={(e) => setFleetFormData({ ...fleetFormData, log_time: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 cursor-pointer"
+                                    />
                                 </div>
                                 <div className="sm:col-span-2">
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">
                                         {fleetFormData.action_type === 'handover' ? 'الكيلومتراج عند الخروج (KM)' : 'الكيلومتراج عند الرجوع (KM)'}
                                     </label>
-                                    <input type="number" required value={fleetFormData.km_reading} onChange={(e) => setFleetFormData({ ...fleetFormData, km_reading: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="0" />
+                                    <input
+                                        type="number"
+                                        required
+                                        value={fleetFormData.km_reading}
+                                        onChange={(e) => setFleetFormData({ ...fleetFormData, km_reading: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                        placeholder="0"
+                                    />
                                 </div>
 
                                 {fleetFormData.action_type === 'return' && (
                                     <div className="sm:col-span-2">
                                         <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">مصاريف الوقود (DH)</label>
-                                        <input type="number" required value={fleetFormData.fuel_expenses} onChange={(e) => setFleetFormData({ ...fleetFormData, fuel_expenses: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="0" />
+                                        <input
+                                            type="number"
+                                            required
+                                            value={fleetFormData.fuel_expenses}
+                                            onChange={(e) => setFleetFormData({ ...fleetFormData, fuel_expenses: e.target.value })}
+                                            className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                            placeholder="0"
+                                        />
                                     </div>
                                 )}
 
@@ -1664,7 +1842,11 @@ function ManagerFleetOperations() {
                                 </div>
                             </div>
 
-                            <button type="submit" disabled={loading} className="w-full bg-slate-900 text-white rounded-xl py-3.5 text-sm font-black mt-2 hover:bg-slate-800 transition-colors disabled:opacity-50 border-none cursor-pointer">
+                            <button
+                                type="submit"
+                                disabled={loading}
+                                className="w-full bg-slate-900 text-white rounded-xl py-3.5 text-sm font-black mt-2 hover:bg-slate-800 transition-colors disabled:opacity-50 border-none cursor-pointer"
+                            >
                                 {loading ? 'جاري الحفظ والرفع...' : '✅ تأكيد العملية وإدراجها'}
                             </button>
                         </form>
@@ -1675,7 +1857,17 @@ function ManagerFleetOperations() {
     );
 }
 
-function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: string, max_vitesse: string, manager_notes: string) => void; onDelete?: (id: string) => void; onEdit?: (row: any) => void }) {
+function FleetRow({
+    row,
+    onSave,
+    onDelete,
+    onEdit
+}: {
+    row: any;
+    onSave: (id: string, max_vitesse: string, manager_notes: string) => void;
+    onDelete?: (id: string) => void;
+    onEdit?: (row: any) => void;
+}) {
     const [maxVitesse, setMaxVitesse] = useState(row.max_vitesse || '');
     const [managerNotes, setManagerNotes] = useState(row.manager_notes || '');
     const [isEditable, setIsEditable] = useState(false);
@@ -1872,17 +2064,31 @@ function FleetRow({ row, onSave, onDelete, onEdit }: { row: any; onSave: (id: st
                         <button
                             type="button"
                             onClick={() => {
-                                setIsEditable(!isEditable);
-                                if (!isEditable) onEdit?.(row);
+                                if (isEditable) {
+                                    setMaxVitesse(row.max_vitesse || '');
+                                    setManagerNotes(row.manager_notes || '');
+                                    setIsEditable(false);
+                                } else {
+                                    setIsEditable(true);
+                                }
                             }}
-                            className={`flex-1 py-0.5 text-[10px] font-black rounded-md transition-colors border ${isEditable ? 'text-slate-700 bg-slate-100 border-slate-300 hover:bg-slate-200' : 'text-emerald-700 bg-emerald-50 border-emerald-100 hover:bg-emerald-100'}`}
+                            className={`flex-1 py-0.5 text-[10px] font-black rounded-md transition-colors border cursor-pointer ${isEditable ? 'text-slate-700 bg-slate-100 border-slate-300 hover:bg-slate-200' : 'text-emerald-700 bg-emerald-50 border-emerald-100 hover:bg-emerald-100'}`}
                         >
                             {isEditable ? 'إلغاء' : 'تعديل'}
                         </button>
+                        {onEdit && (
+                            <button
+                                type="button"
+                                onClick={() => onEdit(row)}
+                                className="flex-1 py-0.5 text-[10px] font-black text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors border border-blue-100 cursor-pointer"
+                            >
+                                عملية
+                            </button>
+                        )}
                         <button
                             type="button"
                             onClick={() => { if (confirm('واش بصح باغي تمسح هاد السطر؟')) onDelete?.(row.id); }}
-                            className="flex-1 py-0.5 text-[10px] font-black text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-md transition-colors border border-rose-100"
+                            className="flex-1 py-0.5 text-[10px] font-black text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-md transition-colors border border-rose-100 cursor-pointer"
                         >
                             حذف
                         </button>
