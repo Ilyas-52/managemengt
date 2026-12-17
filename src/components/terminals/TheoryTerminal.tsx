@@ -1301,7 +1301,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       else if (fleetFormData.vehicle_name.includes('Opel')) agencyVal = 'Tazaghine';
       else if (fleetFormData.vehicle_name.includes('Dacia')) agencyVal = 'Azghar';
       else if (fleetFormData.vehicle_name.includes('Peugeot')) agencyVal = 'Boudinar';
-      else if (fleetFormData.vehicle_name.includes('Mercedes 190')) agencyVal = 'Boudinar';
+      else if (fleetFormData.vehicle_name.includes('Mercedes 250')) agencyVal = 'Boudinar';
 
       const notifMsg =
         fleetFormData.action_type === 'handover'
@@ -1804,7 +1804,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
                     <option value="Dacia">Dacia</option>
                     <option value="Clio">Clio</option>
                     <option value="Opel">Opel</option>
-                    <option value="Mercedes 190">Mercedes 190</option>
+                    <option value="Mercedes 250">Mercedes 250</option>
                   </select>
                 </div>
                 <div>

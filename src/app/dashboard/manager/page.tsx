@@ -1361,7 +1361,7 @@ function ManagerFleetOperations() {
             else if (fleetFormData.vehicle_name.includes('Opel')) agencyVal = 'Tazaghine';
             else if (fleetFormData.vehicle_name.includes('Dacia')) agencyVal = 'Azghar';
             else if (fleetFormData.vehicle_name.includes('Peugeot')) agencyVal = 'Boudinar';
-            else if (fleetFormData.vehicle_name.includes('Mercedes 190')) agencyVal = 'Boudinar';
+            else if (fleetFormData.vehicle_name.includes('Mercedes 250')) agencyVal = 'Boudinar';
 
             const notifMsg = fleetFormData.action_type === 'handover'
                 ? `📥 تم تسليم سيارة: ${fleetFormData.vehicle_name}`
@@ -1417,7 +1417,7 @@ function ManagerFleetOperations() {
         if (vehicleFilter === 'Peugeot') return "👤 السائق: حمزة • وكالة بودينار";
         if (vehicleFilter === 'Opel') return "👤 السائق: بلقاسمي • وكالة تازغين";
         if (vehicleFilter === 'Clio') return "👤 السائق: إسماعيل • وكالة ازغار";
-        if (vehicleFilter === 'Mercedes 190') return "👤 السائق: يونس (المدير)";
+        if (vehicleFilter === 'Mercedes 250') return "👤 السائق: يونس (المدير)";
         return "🗂️ سيارة الأسطول الحالية";
     };
 
@@ -1453,7 +1453,7 @@ function ManagerFleetOperations() {
                             <option value="Peugeot">Peugeot</option>
                             <option value="Opel">Opel</option>
                             <option value="Dacia">Dacia</option>
-                            <option value="Mercedes 190">Mercedes 190</option>
+                            <option value="Mercedes 250">Mercedes 250</option>
                         </select>
                     </div>
                 </div>
@@ -1540,7 +1540,7 @@ function ManagerFleetOperations() {
                                         <option value="Peugeot">Peugeot</option>
                                         <option value="Opel">Opel</option>
                                         <option value="Dacia">Dacia</option>
-                                        <option value="Mercedes 190">Mercedes 190</option>
+                                        <option value="Mercedes 250">Mercedes 250</option>
                                     </select>
                                 </div>
                                 <div>
