@@ -1,11 +1,13 @@
 'use client';
-import { useMemo, useState } from 'react';
-import { AlertTriangle, Timer, Wallet, TrendingUp, FolderArchive, CheckCircle2, Calendar, FileText } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Timer, Wallet, TrendingUp, FolderArchive, CheckCircle2, Calendar, FileText, Trash2, Printer, X } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
 
-import { Student, Agency } from '@/types/dashboard';
+import { Student, Agency, ExamResult } from '@/types/dashboard';
 
 interface Props {
     filteredStudents: Student[];
+    examResults?: ExamResult[];
     financialStats: {
         totalRevenue: number;
         totalCollected: number;
@@ -14,10 +16,34 @@ interface Props {
     highlightedName?: string | null;
     highlightExpiry?: number;
     selectedAgency?: Agency | null;
+    onStudentsDeleted?: (deletedIds: string[]) => void;
 }
 
 const AVAILABLE_YEARS = [2026, 2027] as const;
 type SelectedYear = (typeof AVAILABLE_YEARS)[number];
+
+const normalizePersonName = (val?: string | null): string => {
+    return String(val || '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim()
+        .split(' ')
+        .filter(Boolean)
+        .sort()
+        .join(' ');
+};
+
+const toIsoDateOnly = (raw?: string | null): string => {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const d = new Date(str);
+    if (Number.isNaN(d.getTime())) return str.split('T')[0] || '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+};
 
 const getStudentYear = (s: Student): number | null => {
     const rawDate = s.registration_date || s.created_at;
@@ -38,24 +64,131 @@ const getStudentPaidAmount = (s: Student): number => {
     );
 };
 
+const parseNotesExamData = (notes?: string | null) => {
+    if (!notes) return null;
+    const match = String(notes).match(/\[EXAM_DATA:({.*?})\]/);
+    if (!match) return null;
+    try {
+        return JSON.parse(match[1]);
+    } catch {
+        return null;
+    }
+};
+
+// نفس منطق النجاح والرسوب المعتمد في ManagerExams
+const getCandidateOutcome = (
+    s: Student,
+    resultsList: any[]
+): { label: string; status: 'passed' | 'failed' | 'pending' } => {
+    const anyS = s as any;
+    const normalizedStudentName = normalizePersonName(`${s.first_name || ''} ${s.last_name || ''}`);
+
+    const matchedRes: Partial<ExamResult> & { student_id?: string | number } =
+        (resultsList || []).find((r: any) => {
+            const sameId = s.id && r?.student_id && String(r.student_id) === String(s.id);
+            const rNormName = normalizePersonName(r?.student_name || r?.studentName);
+            return sameId || (normalizedStudentName && rNormName === normalizedStudentName);
+        }) || {};
+
+    const notesData = parseNotesExamData(s.notes || anyS.pratique_note);
+
+    const theory_result = matchedRes.theory_result ?? notesData?.theory_result ?? anyS.theory_result;
+    const theory_result_2 = matchedRes.theory_result_2 ?? notesData?.theory_result_2 ?? anyS.theory_result_2;
+    const practical_result = matchedRes.practical_result ?? notesData?.practical_result ?? anyS.practical_result;
+    const practical_result_2 = matchedRes.practical_result_2 ?? notesData?.practical_result_2 ?? anyS.practical_result_2;
+
+    const isTheory1Failed = theory_result === 'echoue';
+    const isTheory2Passed = theory_result_2 === 'admis';
+    const isTheory2Failed = theory_result_2 === 'echoue';
+    const isTheoryPassed = theory_result === 'admis' || isTheory2Passed;
+    const usedLifeInTheory = isTheory1Failed && isTheory2Passed;
+    const isEliminatedTheory = isTheory1Failed && isTheory2Failed;
+    const isEliminatedPractical = usedLifeInTheory && practical_result === 'echoue';
+    const isTotalFailure = isEliminatedTheory || isEliminatedPractical;
+    const isWinner = isTheoryPassed && (practical_result === 'admis' || practical_result_2 === 'admis');
+
+    if (isWinner) {
+        return { label: 'ناجح', status: 'passed' };
+    }
+    if (isTotalFailure) {
+        return { label: 'راسب', status: 'failed' };
+    }
+    return { label: 'قيد المتابعة', status: 'pending' };
+};
+
 export default function ManagerFinance({
     filteredStudents,
+    examResults: propExamResults,
     highlightedName = null,
     highlightExpiry = 0,
-    selectedAgency
+    selectedAgency,
+    onStudentsDeleted
 }: Props) {
     const [showDoctorModal, setShowDoctorModal] = useState(false);
+    const [dbExamResults, setDbExamResults] = useState<ExamResult[]>([]);
+
+    useEffect(() => {
+        if (Array.isArray(propExamResults) && propExamResults.length > 0) {
+            return;
+        }
+        let active = true;
+        supabase
+            .from('exam_results')
+            .select('*')
+            .then(({ data, error }) => {
+                if (!active) return;
+                if (!error && Array.isArray(data)) {
+                    setDbExamResults(data as ExamResult[]);
+                }
+            });
+        return () => {
+            active = false;
+        };
+    }, [propExamResults]);
+
+    const effectiveExamResults = useMemo(() => {
+        if (Array.isArray(propExamResults) && propExamResults.length > 0) {
+            return propExamResults;
+        }
+        if (dbExamResults.length > 0) {
+            return dbExamResults;
+        }
+        return Array.isArray((window as any)?.examResults) ? (window as any).examResults : [];
+    }, [propExamResults, dbExamResults]);
 
     const [selectedYear, setSelectedYear] = useState<SelectedYear>(() => {
         const currentYr = new Date().getFullYear();
         return currentYr >= 2027 ? 2027 : 2026;
     });
 
+    // حالة جدول استخراج أرشيف صنف B ونطاق التاريخ (من -> إلى)
+    const [showArchiveExtractor, setShowArchiveExtractor] = useState(false);
+    const [archiveDateFrom, setArchiveDateFrom] = useState<string>('');
+    const [archiveDateTo, setArchiveDateTo] = useState<string>('');
+    const [deletedIds, setDeletedIds] = useState<string[]>([]);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+
+    const effectiveStudents = useMemo(() => {
+        if (deletedIds.length === 0) return filteredStudents;
+        return filteredStudents.filter((s) => !deletedIds.includes(String(s.id)));
+    }, [filteredStudents, deletedIds]);
+
+    const yearCounts = useMemo(() => {
+        return AVAILABLE_YEARS.reduce<Record<SelectedYear, number>>(
+            (acc, yr) => {
+                acc[yr] = effectiveStudents.filter((s) => getStudentYear(s) === yr).length;
+                return acc;
+            },
+            { 2026: 0, 2027: 0 }
+        );
+    }, [effectiveStudents]);
+
     // فقط المترشحون المسجلون في السنة المختارة (2026 أو 2027)
     // وأي دفعة إضافية يؤديها مترشح مسجل في 2026 خلال 2027 تبقى محسوبة في ملفه ضمن 2026 ولا تدخل في إحصائيات 2027
     const yearStudents = useMemo(() => {
-        return filteredStudents.filter((s) => getStudentYear(s) === selectedYear);
-    }, [filteredStudents, selectedYear]);
+        return effectiveStudents.filter((s) => getStudentYear(s) === selectedYear);
+    }, [effectiveStudents, selectedYear]);
 
     const yearFinancialStats = useMemo(() => {
         return yearStudents.reduce(
@@ -71,6 +204,86 @@ export default function ManagerFinance({
             { totalRevenue: 0, totalCollected: 0, totalOutstanding: 0 }
         );
     }, [yearStudents]);
+
+    // قائمة الأرشيف لصنف B حسب السنة وتاريخ التسجيل (من -> إلى)
+    const archiveCategoryBList = useMemo(() => {
+        return yearStudents.filter((s) => {
+            const sType = String(s.license_type || s.licenseType || 'B').trim().toUpperCase();
+            if (s.status !== 'archived' || sType !== 'B') return false;
+
+            const regDate = toIsoDateOnly(s.registration_date || s.created_at);
+            if (archiveDateFrom && (!regDate || regDate < archiveDateFrom)) {
+                return false;
+            }
+            if (archiveDateTo && (!regDate || regDate > archiveDateTo)) {
+                return false;
+            }
+            return true;
+        });
+    }, [yearStudents, archiveDateFrom, archiveDateTo]);
+
+    const deleteStudentsFromDatabase = async (ids: string[]) => {
+        const cleanIds = Array.from(new Set(ids.map((id) => String(id)).filter(Boolean)));
+        if (cleanIds.length === 0) return;
+
+        // حذف السجلات التابعة إن وُجدت ثم حذف المترشحين من جدول students نهائياً
+        await supabase.from('lesson_attendance').delete().in('student_id', cleanIds);
+        await supabase.from('exam_results').delete().in('student_id', cleanIds);
+
+        const { error } = await supabase
+            .from('students')
+            .delete()
+            .in('id', cleanIds);
+
+        if (error) throw error;
+
+        setDeletedIds((prev) => Array.from(new Set([...prev, ...cleanIds])));
+        onStudentsDeleted?.(cleanIds);
+    };
+
+    const handleDeleteSingleArchiveStudent = async (student: Student) => {
+        const studentName = `${student.first_name} ${student.last_name}`.trim();
+        const confirmed = window.confirm(
+            `تنبيه: سيتم حذف المترشح "${studentName}" نهائياً من قاعدة البيانات ومن جميع الصفحات. هل أنت متأكد؟`
+        );
+        if (!confirmed) return;
+
+        setDeletingId(String(student.id));
+        try {
+            await deleteStudentsFromDatabase([String(student.id)]);
+            alert('✅ تم حذف المترشح نهائياً من قاعدة البيانات');
+        } catch (err: any) {
+            console.error('❌ Error deleting archived student:', err);
+            alert('❌ وقع خطأ أثناء الحذف: ' + (err?.message || 'غير معروف'));
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
+    const handleDeleteRangeArchiveStudents = async () => {
+        if (archiveCategoryBList.length === 0) {
+            alert('لا توجد ملفات أرشيف مطابقة للفترة المحددة للحذف.');
+            return;
+        }
+
+        const rangeText = `${archiveDateFrom || 'البداية'} إلى ${archiveDateTo || 'النهاية'}`;
+        const confirmed = window.confirm(
+            `تنبيه خطير: سيتم حذف (${archiveCategoryBList.length}) مترشحاً من أرشيف صنف B في الفترة (${rangeText}) نهائياً من قاعدة البيانات ومن جميع البلايص. هل تريد المتابعة؟`
+        );
+        if (!confirmed) return;
+
+        setIsBulkDeleting(true);
+        try {
+            const idsToDelete = archiveCategoryBList.map((s) => String(s.id));
+            await deleteStudentsFromDatabase(idsToDelete);
+            alert(`✅ تم حذف ${idsToDelete.length} مترشحاً نهائياً من قاعدة البيانات`);
+        } catch (err: any) {
+            console.error('❌ Error bulk deleting archived students:', err);
+            alert('❌ وقع خطأ أثناء الحذف الجماعي: ' + (err?.message || 'غير معروف'));
+        } finally {
+            setIsBulkDeleting(false);
+        }
+    };
 
     const matchDoctor = (dbValue: any, targetDoctor: string) => {
         if (typeof dbValue !== 'string') return false;
@@ -248,30 +461,26 @@ export default function ManagerFinance({
         const printWindow = iframe.contentWindow;
         if (!printWindow) return;
 
-        const targetStudents = yearStudents.filter(s => {
-            const sType = s.license_type || s.licenseType || 'B';
-            return s.status === 'archived' && String(sType).trim().toUpperCase() === 'B';
-        });
+        const targetStudents = archiveCategoryBList;
 
         const rows = targetStudents.map((s, index) => {
             const name = `${s.first_name} ${s.last_name}`;
             const paid = getStudentPaidAmount(s);
-            const rest = (s.total_price || 0) - paid;
+            const rest = Math.max(0, (s.total_price || 0) - paid);
+            const outcome = getCandidateOutcome(s, effectiveExamResults);
+            const regDateLabel = toIsoDateOnly(s.registration_date || s.created_at) || '---';
 
-            const result = (window as any).examResults?.find((r: any) => r.student_name === name) || {};
-            const isTheoryPassed = result.theory_result === 'admis' || result.theory_result_2 === 'admis';
-            const isWinner = isTheoryPassed && (result.practical_result === 'admis' || result.practical_result_2 === 'admis');
-
-            const resultBadge = isWinner
+            const resultBadge = outcome.status === 'passed'
                 ? '<span style="color: #16a34a; font-weight: 900;">✅ ناجح</span>'
-                : '<span style="color: #ca8a04; font-weight: 900;">🟡 مؤرشف</span>';
+                : outcome.status === 'failed'
+                    ? '<span style="color: #dc2626; font-weight: 900;">❌ راسب</span>'
+                    : '<span style="color: #ca8a04; font-weight: 900;">🟡 قيد المتابعة</span>';
 
             return `
                 <tr>
                     <td style="width: 40px; font-weight: 700; text-align: center;">${index + 1}</td>
                     <td class="student-name">${name}</td>
-                    <td style="text-align: center; color: #475569;">${s.registration_date ? new Date(s.registration_date).toLocaleDateString('fr-FR') : '---'}</td>
-                    <td style="text-align: center; font-weight: 700; color: #2563eb;">${s.exam_date || '---'}</td>
+                    <td style="text-align: center; color: #475569;">${regDateLabel}</td>
                     <td style="text-align: center; font-size: 13px;">${resultBadge}</td>
                     <td style="text-align: center; font-weight: 700; color: #0f172a;">${s.total_price} DH</td>
                     <td style="text-align: center; color: #16a34a; font-weight: 700;">${paid} DH</td>
@@ -283,11 +492,14 @@ export default function ManagerFinance({
         }).join('');
 
         const agencyName = selectedAgency?.name || 'مؤسسة بودينار';
+        const periodLabel = (archiveDateFrom || archiveDateTo)
+            ? ` (${archiveDateFrom || 'البداية'} -> ${archiveDateTo || 'النهاية'})`
+            : '';
 
         printWindow.document.write(`
             <html dir="rtl">
             <head>
-                <title>أرشيف الناجحين - صنف (B) - ${selectedYear}</title>
+                <title>أرشيف صنف (B) - ${selectedYear}${periodLabel}</title>
                 <style>
                     @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
                     
@@ -325,7 +537,7 @@ export default function ManagerFinance({
             </head>
             <body>
                 <div class="header">
-                    <h1>🗂️ أرشيف المترشحين - صنف B (السيارات) — سنة ${selectedYear}</h1>
+                    <h1>🗂️ أرشيف المترشحين - صنف B (السيارات) — سنة ${selectedYear}${periodLabel}</h1>
                     <div class="agency-badge">${agencyName}</div>
                 </div>
 
@@ -334,16 +546,15 @@ export default function ManagerFinance({
                         <tr>
                             <th style="width: 40px;">#</th>
                             <th>الاسم الكامل للمترشح</th>
-                            <th style="width: 85px;">تاريخ التسجيل</th>
-                            <th style="width: 85px;">تاريخ الامتحان</th>
-                            <th style="width: 100px;">النتيجة النهائية</th>
+                            <th style="width: 95px;">تاريخ التسجيل</th>
+                            <th style="width: 105px;">النتيجة</th>
                             <th style="width: 85px;">الثمن الإجمالي</th>
-                            <th style="width: 85px;">المبلغ المدفوع</th>
-                            <th style="width: 100px;">المبلغ المتبقي</th>
+                            <th style="width: 85px;">الخالِص</th>
+                            <th style="width: 100px;">الباقي</th>
                         </tr>
                     </thead>
                     <tbody>
-                        ${rows.length > 0 ? rows : '<tr><td colspan="8" style="padding: 25px; color: #94a3b8; font-style: italic; font-size: 13px; text-align: center;">لا يوجد مترشحون مؤرشفون في صنف السيارات حالياً بذمة هذه الوكالة</td></tr>'}
+                        ${rows.length > 0 ? rows : '<tr><td colspan="7" style="padding: 25px; color: #94a3b8; font-style: italic; font-size: 13px; text-align: center;">لا يوجد مترشحون مؤرشفون في صنف السيارات حالياً بذمة هذه الوكالة</td></tr>'}
                     </tbody>
                 </table>
 
@@ -378,7 +589,7 @@ export default function ManagerFinance({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 relative">
-                    {/* مقسم السنوات (2026 / 2027): كل سنة كتحسب غير مسجليها، والدفعات اللاحقة كتبقى محسوبة فـ سنة التسجيل */}
+                    {/* مقسم السنوات (2026 / 2027) مع عدد التلاميذ بين قوسين */}
                     <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 not-italic">
                         {AVAILABLE_YEARS.map((yr) => {
                             const isSelected = selectedYear === yr;
@@ -393,7 +604,7 @@ export default function ManagerFinance({
                                             : 'text-slate-600 hover:text-slate-900'
                                     }`}
                                 >
-                                    {yr}
+                                    {yr} ({yearCounts[yr]})
                                 </button>
                             );
                         })}
@@ -402,8 +613,10 @@ export default function ManagerFinance({
                     <div className="relative">
                         <button
                             type="button"
-                            onClick={handlePrintArchiveReport}
-                            className="h-11 px-6 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-black shadow-lg transition-all flex items-center gap-2 border-none cursor-pointer"
+                            onClick={() => setShowArchiveExtractor((prev) => !prev)}
+                            className={`h-11 px-6 text-white rounded-xl text-xs font-black shadow-lg transition-all flex items-center gap-2 border-none cursor-pointer ${
+                                showArchiveExtractor ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-slate-900 hover:bg-slate-800'
+                            }`}
                         >
                             <FolderArchive size={16} />
                             <span>🗂️ استخراج أرشيف صنف B ({selectedYear})</span>
@@ -420,6 +633,170 @@ export default function ManagerFinance({
                     </button>
                 </div>
             </div>
+
+            {/* 🗂️ جدول استخراج أرشيف صنف B حسب تاريخ التسجيل (من -> إلى) مع المسح من قاعدة البيانات */}
+            {showArchiveExtractor && (
+                <div className="bg-white border-2 border-slate-900 rounded-[30px] p-6 shadow-md space-y-5 text-right not-italic" dir="rtl">
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                        <div>
+                            <h3 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
+                                <FolderArchive size={18} className="text-emerald-700" />
+                                <span>استخراج أرشيف صنف B — سنة {selectedYear} ({archiveCategoryBList.length})</span>
+                            </h3>
+                            <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                                حدد الفترة حسب تاريخ التسجيل (من تاريخ إلى تاريخ) — زر المسح يحذف المترشح نهائياً من قاعدة البيانات ومن جميع الصفحات
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handlePrintArchiveReport}
+                                className="h-10 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer border-none"
+                            >
+                                <Printer size={14} />
+                                <span>طباعة الفترة</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                disabled={isBulkDeleting || archiveCategoryBList.length === 0}
+                                onClick={handleDeleteRangeArchiveStudents}
+                                className="h-10 px-4 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer border-none"
+                            >
+                                <Trash2 size={14} />
+                                <span>{isBulkDeleting ? 'جاري المسح...' : `مسح الكل (${archiveCategoryBList.length})`}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setShowArchiveExtractor(false)}
+                                className="h-10 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer border-none"
+                            >
+                                <X size={14} />
+                                <span>إغلاق</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+                        <div>
+                            <label className="block text-[11px] font-black text-slate-600 mb-1">من تاريخ التسجيل</label>
+                            <input
+                                type="date"
+                                value={archiveDateFrom}
+                                onChange={(e) => setArchiveDateFrom(e.target.value)}
+                                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 font-black text-xs outline-none focus:border-slate-900"
+                                style={{ direction: 'ltr' }}
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-[11px] font-black text-slate-600 mb-1">إلى تاريخ التسجيل</label>
+                            <input
+                                type="date"
+                                value={archiveDateTo}
+                                onChange={(e) => setArchiveDateTo(e.target.value)}
+                                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 bg-white text-slate-900 font-black text-xs outline-none focus:border-slate-900"
+                                style={{ direction: 'ltr' }}
+                            />
+                        </div>
+
+                        <div className="flex items-end">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setArchiveDateFrom('');
+                                    setArchiveDateTo('');
+                                }}
+                                className="w-full h-11 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-black cursor-pointer"
+                            >
+                                إعادة ضبط التاريخ
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                        <table className="w-full text-right border-collapse text-xs">
+                            <thead className="bg-slate-100 text-slate-700 font-black">
+                                <tr>
+                                    <th className="p-3.5">#</th>
+                                    <th className="p-3.5">الاسم الكامل</th>
+                                    <th className="p-3.5 text-center">تاريخ التسجيل</th>
+                                    <th className="p-3.5 text-center">الخالِص</th>
+                                    <th className="p-3.5 text-center">الباقي</th>
+                                    <th className="p-3.5 text-center">النتيجة</th>
+                                    <th className="p-3.5 text-center">مسح</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 font-bold text-slate-800">
+                                {archiveCategoryBList.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={7} className="p-8 text-center text-slate-400 font-black">
+                                            لا توجد ملفات أرشيف لصنف B مطابقة لتاريخ التسجيل المحدد
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    archiveCategoryBList.map((student, idx) => {
+                                        const paid = getStudentPaidAmount(student);
+                                        const rest = Math.max(0, Number(student.total_price || 0) - paid);
+                                        const outcome = getCandidateOutcome(student, effectiveExamResults);
+                                        const registrationDateLabel = toIsoDateOnly(student.registration_date || student.created_at) || '---';
+
+                                        return (
+                                            <tr key={student.id} className="hover:bg-slate-50/80 transition-colors">
+                                                <td className="p-3.5 font-black text-slate-500">{idx + 1}</td>
+                                                <td className="p-3.5 font-black text-slate-900">
+                                                    {student.first_name} {student.last_name}
+                                                </td>
+                                                <td className="p-3.5 text-center text-slate-600">{registrationDateLabel}</td>
+                                                <td className="p-3.5 text-center font-black text-emerald-700">{paid} DH</td>
+                                                <td className="p-3.5 text-center font-black">
+                                                    {rest === 0 ? (
+                                                        <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                            خالص ✓
+                                                        </span>
+                                                    ) : (
+                                                        <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">
+                                                            {rest} DH
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td className="p-3.5 text-center font-black">
+                                                    {outcome.status === 'passed' ? (
+                                                        <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800">
+                                                            ناجح
+                                                        </span>
+                                                    ) : outcome.status === 'failed' ? (
+                                                        <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
+                                                            راسب
+                                                        </span>
+                                                    ) : (
+                                                        <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800">
+                                                            قيد المتابعة
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td className="p-3.5 text-center">
+                                                    <button
+                                                        type="button"
+                                                        disabled={deletingId === String(student.id) || isBulkDeleting}
+                                                        onClick={() => handleDeleteSingleArchiveStudent(student)}
+                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-black text-[11px] transition-all cursor-pointer disabled:opacity-40"
+                                                    >
+                                                        <Trash2 size={13} />
+                                                        <span>{deletingId === String(student.id) ? '...' : 'مسح'}</span>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
 
             {/* 🔝 STATS */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -461,6 +838,8 @@ export default function ManagerFinance({
                     const totalTimbre = (s.t1_timbre_amount || 0) + (s.t2_timbre_amount || 0) + (s.t3_timbre_amount || 0) + (s.t4_timbre_amount || 0) + (s.t5_timbre_amount || 0) + (s.t6_timbre_amount || 0);
                     const isMedicalPaid = s.t1_medical_paid || s.t2_medical_paid || s.t3_medical_paid || s.t4_medical_paid || s.t5_medical_paid || s.t6_medical_paid;
                     const contractStatus = getContractStatus(s);
+                    void highlightedName;
+                    void highlightExpiry;
 
                     return (
                         <div key={s.id} className="bg-white border-2 border-slate-900 rounded-[35px] p-6 shadow-sm space-y-4 text-right">
