@@ -177,12 +177,12 @@ export default function ManagerFinance({
     const yearCounts = useMemo(() => {
         return AVAILABLE_YEARS.reduce<Record<SelectedYear, number>>(
             (acc, yr) => {
-                acc[yr] = effectiveStudents.filter((s) => getStudentYear(s) === yr).length;
+                acc[yr] = filteredStudents.filter((s) => getStudentYear(s) === yr).length;
                 return acc;
             },
             { 2026: 0, 2027: 0 }
         );
-    }, [effectiveStudents]);
+    }, [filteredStudents]);
 
     // فقط المترشحون المسجلون في السنة المختارة (2026 أو 2027)
     // وأي دفعة إضافية يؤديها مترشح مسجل في 2026 خلال 2027 تبقى محسوبة في ملفه ضمن 2026 ولا تدخل في إحصائيات 2027

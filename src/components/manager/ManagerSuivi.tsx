@@ -144,9 +144,8 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         });
     }, [propNotifications, fetchedNotifications]);
 
-    // ربط كل (تلميذ + رقم حصة) بتاريخ التسجيل الحقيقي من notifications ابتداءً من 01/12/2026
     const lessonDateByStudentAndNum = useMemo(() => {
-        const map = new Map<string, string>(); // key: `${studentKey}|${lessonNum}` -> isoTimestamp
+        const map = new Map<string, string>();
 
         const sortedNotifs = [...attendanceNotifications].sort(
             (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -192,6 +191,17 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         return '';
     };
 
+    const getExtraFallbackDate = (student: Student, record: Partial<AttendanceRecord>): string => {
+        return (
+            (record as any).updated_at ||
+            (record as any).created_at ||
+            student.registration_date ||
+            student.created_at ||
+            (student as any).inscription_date ||
+            ''
+        );
+    };
+
     const isStudentActiveByRule = (student: Student, record: Partial<AttendanceRecord>): boolean => {
         const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
         const completedLessonNums: number[] = [];
@@ -205,7 +215,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
         if (completedLessonNums.length === 0) return false;
 
-        // جمع تواريخ الحصص المنجزة ابتداءً من 01/12/2026 انطلاقاً من notifications
         const recordedTimestampsMs: number[] = [];
         for (const num of completedLessonNums) {
             const rawDt = getLessonRecordedDate(student, record, num);
@@ -215,18 +224,15 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
             if (!Number.isNaN(ms)) recordedTimestampsMs.push(ms);
         }
 
-        // إلى كاينات تواريخ مسجلة في notifications ابتداءً من 01/12/2026:
         if (recordedTimestampsMs.length > 0) {
             const latestMs = Math.max(...recordedTimestampsMs);
             const inCurrentWeek = recordedTimestampsMs.some(ms => isTimestampInCurrentWeek(ms));
             if (inCurrentWeek) return true;
 
-            // إلا دازت جوج سيمانات (14 يوم) وما تسجلات حتى حصة جديدة كيولي غير نشيط
             const nowMs = Date.now();
             return nowMs - latestMs < TWO_WEEKS_MS;
         }
 
-        // إلا كان إشعار تسجيل حصة للتلميذ بتاريخ >= 01/12/2026 فهاد الأسبوع
         const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
         const studentNotifMs = attendanceNotifications
             .filter(n => {
@@ -245,7 +251,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         return false;
     };
 
-    // 🚀 مسمار الفرز الفوري: عزل التلاميذ النشيطين وطرد أي واحد مؤرشف (archived) أو محذوف من هذا العرض
     const activeStudents = useMemo(() => {
         return students.filter(student => {
             const isArchivedStatus = student.status === 'archived';
@@ -269,7 +274,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         });
     }, [activeStudents, hamzaAttendance, lessonDateByStudentAndNum, attendanceNotifications]);
 
-    // 🔥 التلاميذ المعروضون حسب الاختيار (الكل / تلاميذ نشيطين / تلاميذ غير نشيطين)
     const displayedStudents = useMemo(() => {
         if (activityFilter === 'active') return weeklyActiveStudents;
         if (activityFilter === 'inactive') return weeklyInactiveStudents;
@@ -327,6 +331,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
             const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
             const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
+            const extraFallback = getExtraFallbackDate(student, record);
 
             let totalDone = 0;
 
@@ -339,7 +344,11 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                     isDone = extras.includes(num);
                 }
                 if (isDone) totalDone++;
-                const recDate = isDone ? formatShortDate(getLessonRecordedDate(student, record, num)) : '';
+                const recordedDt = isDone ? getLessonRecordedDate(student, record, num) : '';
+                const effectiveDt = isDone
+                    ? (recordedDt || (num > baseLessons ? extraFallback : ''))
+                    : '';
+                const recDate = effectiveDt ? formatShortDate(effectiveDt) : '';
                 return `<td style="${num > baseLessons ? 'background-color: #f0f9ff;' : ''}">${isDone ? `<span class="check-icon">✓</span>${recDate ? `<div style="font-size:6.5px;color:#475569;">${recDate}</div>` : ''}` : ''}</td>`;
             }).join('');
 
@@ -537,6 +546,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                     const fullName = `${student.first_name} ${student.last_name}`;
                     const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                     const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
+                    const extraFallback = getExtraFallbackDate(student, record);
 
                     let totalDone = 0;
                     Array.from({ length: 12 }).forEach((_, i) => { if (!!record[`s${i + 1}`]) totalDone++; });
@@ -583,7 +593,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                                     );
                                 })}
                                 {extras.sort((a: number, b: number) => a - b).map((num: number) => {
-                                    const dtRaw = getLessonRecordedDate(student, record, num);
+                                    const dtRaw = getLessonRecordedDate(student, record, num) || extraFallback;
                                     const shortDt = formatShortDate(dtRaw);
                                     const fullDt = formatFullDateTime(dtRaw);
                                     return (
@@ -622,6 +632,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                                 const fullName = `${student.first_name} ${student.last_name}`;
                                 const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                                 const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
+                                const extraFallback = getExtraFallbackDate(student, record);
 
                                 const maxL = Math.max(baseLessons, ...hamzaAttendance.map(a => Array.isArray(a.extra_lessons) ? Math.max(0, ...a.extra_lessons) : 0));
                                 let totalDone = 0;
@@ -637,9 +648,12 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
                                             if (isDone) totalDone++;
 
-                                            const dtRaw = isDone ? getLessonRecordedDate(student, record, num) : '';
-                                            const shortDt = isDone ? formatShortDate(dtRaw) : '';
-                                            const fullDt = isDone ? formatFullDateTime(dtRaw) : '';
+                                            const recordedDt = isDone ? getLessonRecordedDate(student, record, num) : '';
+                                            const dtRaw = isDone
+                                                ? (recordedDt || (num > baseLessons ? extraFallback : ''))
+                                                : '';
+                                            const shortDt = dtRaw ? formatShortDate(dtRaw) : '';
+                                            const fullDt = dtRaw ? formatFullDateTime(dtRaw) : '';
 
                                             return (
                                                 <td key={i} className="p-2 text-center">
