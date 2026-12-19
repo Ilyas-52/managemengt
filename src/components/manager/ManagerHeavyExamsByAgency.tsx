@@ -31,6 +31,8 @@ interface HeavyCandidateRow {
   practical_result_2: 'admis' | 'echoue' | '';
 }
 
+const STORAGE_KEY_PREFIX = 'manager_heavy_exams_dismissed_v1';
+
 const parseExamNotes = (notes?: string | null, fallbackDate?: string | null) => {
   const base = {
     theory_date: fallbackDate ? String(fallbackDate).split('T')[0] : '',
@@ -87,6 +89,31 @@ const matchesCategoryFilter = (licenseRaw: unknown, categoryFilter: HeavyExamCat
   return license === 'C' || license === 'D' || license === 'E';
 };
 
+const readDismissedFromStorage = (storageKey: string): string[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeDismissedToStorage = (storageKey: string, ids: string[]) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (ids.length === 0) {
+      window.localStorage.removeItem(storageKey);
+    } else {
+      window.localStorage.setItem(storageKey, JSON.stringify(ids));
+    }
+  } catch {
+    // تجاهل أخطاء التخزين المحلي
+  }
+};
+
 export default function ManagerHeavyExamsByAgency({
   agencies,
   searchTerm = '',
@@ -96,8 +123,23 @@ export default function ManagerHeavyExamsByAgency({
   const [examResults, setExamResults] = useState<ExamResult[]>([]);
   const [selectedAgencyId, setSelectedAgencyId] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
-  // مسح محلي من هذه الصفحة فقط دون المساس بقاعدة البيانات أو أي صفحة أخرى
+  // مسح محلي دائم عبر localStorage لهذه الصفحة فقط دون المساس بقاعدة البيانات أو أي صفحة أخرى
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const [storageHydrated, setStorageHydrated] = useState<boolean>(false);
+
+  const storageKey = useMemo(() => {
+    return `${STORAGE_KEY_PREFIX}_${categoryFilter}_${selectedAgencyId || 'default'}`;
+  }, [categoryFilter, selectedAgencyId]);
+
+  useEffect(() => {
+    setDismissedIds(readDismissedFromStorage(storageKey));
+    setStorageHydrated(true);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!storageHydrated) return;
+    writeDismissedToStorage(storageKey, dismissedIds);
+  }, [dismissedIds, storageKey, storageHydrated]);
 
   const fourAgencies = useMemo(() => {
     const list = Array.isArray(agencies) ? agencies : [];
@@ -289,8 +331,13 @@ export default function ManagerHeavyExamsByAgency({
   const countByAgency = useMemo(() => {
     const counts: Record<string, number> = {};
     fourAgencies.forEach((ag) => {
+      const agStorageKey = `${STORAGE_KEY_PREFIX}_${categoryFilter}_${String(ag.id)}`;
+      const agDismissed = String(ag.id) === String(selectedAgencyId)
+        ? dismissedIds
+        : readDismissedFromStorage(agStorageKey);
+
       counts[String(ag.id)] = (truckStudents || []).filter((s) => {
-        if (dismissedIds.includes(String(s?.id))) return false;
+        if (agDismissed.includes(String(s?.id))) return false;
         if (!matchesCategoryFilter(s?.license_type, categoryFilter)) return false;
         const hasDate = Boolean(String(s?.exam_date || '').trim());
         if (!hasDate) return false;
@@ -298,7 +345,7 @@ export default function ManagerHeavyExamsByAgency({
       }).length;
     });
     return counts;
-  }, [fourAgencies, truckStudents, categoryFilter, matchesAgency, dismissedIds]);
+  }, [fourAgencies, truckStudents, categoryFilter, matchesAgency, dismissedIds, selectedAgencyId]);
 
   const activeAgencyObj = fourAgencies.find((a) => String(a.id) === String(selectedAgencyId));
   const categoryTitle = categoryFilter === 'A' ? 'امتحانات الصنف A فقط' : 'امتحانات الأصناف C, D, E فقط';

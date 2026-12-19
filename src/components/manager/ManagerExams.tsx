@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from 'react'; // ✅ ضروري باش نرتبو بلا ما نقيسو الداتا الأصلية
+import { useEffect, useMemo, useState } from 'react'; // ✅ ضروري باش نرتبو بلا ما نقيسو الداتا الأصلية
 import { Trophy, User, History, AlertCircle, CalendarDays, Trash2, RotateCcw } from 'lucide-react';
 import { generateWinnersPrint } from './PrintWinnersList';
 
@@ -15,9 +15,54 @@ interface Props {
     selectedDate: string;
 }
 
+const STORAGE_KEY_PREFIX = 'manager_exams_dismissed_v1';
+
+const readDismissedFromStorage = (storageKey: string): string[] => {
+    if (typeof window === 'undefined') return [];
+    try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+        return [];
+    }
+};
+
+const writeDismissedToStorage = (storageKey: string, ids: string[]) => {
+    if (typeof window === 'undefined') return;
+    try {
+        if (ids.length === 0) {
+            window.localStorage.removeItem(storageKey);
+        } else {
+            window.localStorage.setItem(storageKey, JSON.stringify(ids));
+        }
+    } catch {
+        // تجاهل أخطاء التخزين المحلي
+    }
+};
+
 export default function ManagerExams({ students, examResults, highlightedName, highlightExpiry, selectedAgency, instructorName, selectedDate }: Props) {
-    // إخفاء محلي من هذه الصفحة فقط دون المساس بقاعدة البيانات
+    void instructorName;
+
+    const storageKey = useMemo(() => {
+        const agencyPart = selectedAgency?.id ? String(selectedAgency.id) : 'default';
+        return `${STORAGE_KEY_PREFIX}_${agencyPart}`;
+    }, [selectedAgency?.id]);
+
+    // إخفاء محلي دائم عبر localStorage من هذه الصفحة فقط دون المساس بقاعدة البيانات
     const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+    const [storageHydrated, setStorageHydrated] = useState<boolean>(false);
+
+    useEffect(() => {
+        setDismissedIds(readDismissedFromStorage(storageKey));
+        setStorageHydrated(true);
+    }, [storageKey]);
+
+    useEffect(() => {
+        if (!storageHydrated) return;
+        writeDismissedToStorage(storageKey, dismissedIds);
+    }, [dismissedIds, storageKey, storageHydrated]);
 
     const handleDismissFromPage = (id: string | number) => {
         const key = String(id);

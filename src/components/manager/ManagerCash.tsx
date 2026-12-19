@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { CircleDollarSign, Calendar, Clock, ArrowUpRight, Printer, Trash2 } from 'lucide-react';
+import { CircleDollarSign, Calendar, Clock, ArrowUpRight, Printer, Trash2, RotateCcw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 import { CashRecord, Agency } from '@/types/dashboard';
@@ -36,34 +36,67 @@ const formatIsoDate = (dateObj: Date): string => {
     return `${y}-${m}-${d}`;
 };
 
-// السيمانة كتبدأ السبت (6) وكتسالي الجمعة (5)
-const getSaturdayWeekRange = (rawDate?: string | null): { start: string; end: string } => {
-    const iso = toLocalIsoDate(rawDate) || formatIsoDate(new Date());
-    const [year, month, day] = iso.split('-').map(Number);
-    const baseDate = new Date(year || 2026, (month || 1) - 1, day || 1);
-    if (Number.isNaN(baseDate.getTime())) {
-        return { start: iso, end: iso };
+const parseDateFromIsoOrString = (raw?: string | null): Date | null => {
+    if (!raw) return null;
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+        const [y, m, d] = str.split('-').map(Number);
+        const dt = new Date(y, m - 1, d, 12, 0, 0, 0);
+        return Number.isNaN(dt.getTime()) ? null : dt;
     }
+    const parsed = new Date(str);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
 
+// السيمانة كتبدأ السبت 00:00:00.000 وكتسالي الجمعة 23:59:59.999
+const getSaturdayWeekRange = (rawDate?: string | null): {
+    start: string;
+    end: string;
+    startMs: number;
+    endMs: number;
+} => {
+    const baseDate = parseDateFromIsoOrString(rawDate) || new Date();
     const dayOfWeek = baseDate.getDay(); // 0 = الأحد ... 5 = الجمعة, 6 = السبت
     const diffFromSaturday = (dayOfWeek + 1) % 7;
 
-    const saturday = new Date(baseDate);
-    saturday.setDate(baseDate.getDate() - diffFromSaturday);
+    const saturdayStart = new Date(
+        baseDate.getFullYear(),
+        baseDate.getMonth(),
+        baseDate.getDate() - diffFromSaturday,
+        0,
+        0,
+        0,
+        0
+    );
 
-    const friday = new Date(saturday);
-    friday.setDate(saturday.getDate() + 6);
+    const fridayEnd = new Date(
+        saturdayStart.getFullYear(),
+        saturdayStart.getMonth(),
+        saturdayStart.getDate() + 6,
+        23,
+        59,
+        59,
+        999
+    );
 
     return {
-        start: formatIsoDate(saturday),
-        end: formatIsoDate(friday),
+        start: formatIsoDate(saturdayStart),
+        end: formatIsoDate(fridayEnd),
+        startMs: saturdayStart.getTime(),
+        endMs: fridayEnd.getTime(),
     };
 };
 
-const getEntryEffectiveDate = (entry: CashRecord): string => {
-    const entryDate = toLocalIsoDate(entry.created_at);
-    if (entryDate) return entryDate;
-    return entry.week_start_date ? String(entry.week_start_date).split('T')[0] : '';
+const getEntryTimestampMs = (entry: CashRecord): number | null => {
+    if (entry.created_at) {
+        const parsed = new Date(entry.created_at);
+        if (!Number.isNaN(parsed.getTime())) return parsed.getTime();
+    }
+    if (entry.week_start_date) {
+        const fallback = parseDateFromIsoOrString(String(entry.week_start_date).split('T')[0]);
+        if (fallback) return fallback.getTime();
+    }
+    return null;
 };
 
 const getEntryMatchKey = (entry: CashRecord, fallbackIndex?: number): string => {
@@ -109,11 +142,17 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName, on
         return getSaturdayWeekRange(reportDate);
     }, [reportDate]);
 
+    const currentWeekRange = useMemo(() => {
+        return getSaturdayWeekRange(formatIsoDate(new Date()));
+    }, []);
+
+    const isViewingCurrentWeek = selectedWeekRange.start === currentWeekRange.start;
+
     const weeklyReportEntries = useMemo(() => {
         return incomeLedger.filter((entry) => {
-            const effectiveDate = getEntryEffectiveDate(entry);
-            if (!effectiveDate) return false;
-            return effectiveDate >= selectedWeekRange.start && effectiveDate <= selectedWeekRange.end;
+            const ms = getEntryTimestampMs(entry);
+            if (ms === null) return false;
+            return ms >= selectedWeekRange.startMs && ms <= selectedWeekRange.endMs;
         });
     }, [incomeLedger, selectedWeekRange]);
 
@@ -121,9 +160,7 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName, on
         return weeklyReportEntries.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
     }, [weeklyReportEntries]);
 
-    const totalIncome = useMemo(() => {
-        return incomeLedger.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    }, [incomeLedger]);
+    const totalIncome = weeklyReportTotal;
 
     const translateCategory = (cat: string) => {
         const mapping: Record<string, string> = {
@@ -400,6 +437,17 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName, on
                             className="bg-transparent text-slate-900 text-xs font-black outline-none cursor-pointer"
                             style={{ direction: 'ltr' }}
                         />
+                        {!isViewingCurrentWeek && (
+                            <button
+                                type="button"
+                                onClick={() => setReportDate(formatIsoDate(new Date()))}
+                                className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#04b55f] text-[10px] font-black flex items-center gap-1 transition-colors shrink-0"
+                                title="العودة إلى الأسبوع الحالي"
+                            >
+                                <RotateCcw size={12} />
+                                <span>الحالي</span>
+                            </button>
+                        )}
                     </div>
                     <button
                         type="button"
@@ -415,7 +463,9 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName, on
             <div className="bg-white border-2 border-slate-50 p-6 sm:p-10 rounded-[35px] sm:rounded-[45px] shadow-sm relative overflow-hidden">
                 <div className="relative z-10 w-full sm:w-2/3">
                     <span className="text-[10px] text-slate-400 tracking-[0.2em] block mb-2 font-black">
-                        مجموع المداخيل (من 12 ديسمبر 2026)
+                        {isViewingCurrentWeek
+                            ? `مجموع مداخيل الأسبوع الحالي (السبت ${selectedWeekRange.start} → الجمعة ${selectedWeekRange.end})`
+                            : `مجموع مداخيل الأسبوع المختار (السبت ${selectedWeekRange.start} → الجمعة ${selectedWeekRange.end})`}
                     </span>
                     <div className="flex items-baseline gap-2">
                         <p className="text-4xl sm:text-6xl tabular-nums text-slate-900 leading-none">{totalIncome}</p>
@@ -430,9 +480,13 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName, on
             {/* سجل المداخيل */}
             <div className="bg-white border border-slate-50 rounded-[35px] sm:rounded-[45px] p-5 sm:p-8 shadow-md">
                 <div className="flex items-center justify-between gap-2 mb-6 sm:mb-8 pr-2 border-r-4 border-[#04b55f]">
-                    <h3 className="text-xs font-black text-slate-800 tracking-widest uppercase px-3">سجل المداخيل</h3>
+                    <h3 className="text-xs font-black text-slate-800 tracking-widest uppercase px-3">
+                        {isViewingCurrentWeek
+                            ? 'سجل مداخيل الأسبوع الحالي'
+                            : `سجل مداخيل الأسبوع (${selectedWeekRange.start} → ${selectedWeekRange.end})`}
+                    </h3>
                     <span className="text-[11px] font-black text-[#04b55f] bg-emerald-50 px-3 py-1 rounded-full">
-                        {incomeLedger.length} عملية
+                        {weeklyReportEntries.length} عملية
                     </span>
                 </div>
 
@@ -448,7 +502,7 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName, on
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50 italic font-black">
-                            {incomeLedger.map((entry, idx) => {
+                            {weeklyReportEntries.map((entry, idx) => {
                                 const rowKey = getEntryMatchKey(entry, idx);
                                 const isDeleting = deletingKey === rowKey;
 
@@ -501,10 +555,10 @@ export default function ManagerCash({ ledger, selectedAgency, instructorName, on
                                 );
                             })}
 
-                            {incomeLedger.length === 0 && (
+                            {weeklyReportEntries.length === 0 && (
                                 <tr>
                                     <td colSpan={5} className="py-12 text-center text-xs font-black text-slate-400">
-                                        لا توجد مداخيل مسجلة ابتداءً من 12 ديسمبر 2026
+                                        لا توجد مداخيل مسجلة في هذا الأسبوع ({selectedWeekRange.start} → {selectedWeekRange.end})
                                     </td>
                                 </tr>
                             )}
