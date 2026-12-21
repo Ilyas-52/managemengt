@@ -210,16 +210,16 @@ export default function EndTrainingCertPrint({
 
     const renderCertificate = () => (
         <div
-            className="cert-sheet bg-white text-black border-[1.5px] border-black px-4 sm:px-6 pt-2.5 pb-2 flex flex-col justify-between text-[11.5px] sm:text-[12px] font-bold leading-[1.36] overflow-hidden"
+            className="cert-sheet bg-white text-black px-5 sm:px-7 pt-3.5 pb-2.5 flex flex-col justify-start text-[13.5px] sm:text-[14px] font-bold leading-[1.6]"
             dir="rtl"
         >
             <div>
-                <h1 className="text-center text-base sm:text-lg font-black underline underline-offset-4 mb-2">
+                <h1 className="text-center text-lg sm:text-xl font-black underline underline-offset-4 mb-3.5">
                     شهادة نهاية التكوين في تعليم السياقة
                 </h1>
 
                 {/* بيانات المؤسسة: واحد تحت واحد مع مسافة */}
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                     <div className="flex flex-wrap items-baseline gap-1.5">
                         <span>العلامة التجارية للمؤسسة او الرسم التجاري للمؤسسة :</span>
                         <span className="font-black">{profile.brandName}</span>
@@ -271,55 +271,55 @@ export default function EndTrainingCertPrint({
                 </div>
 
                 {/* الإطار المدوّر في الوسط بخط واضح وبارز للأسماء */}
-                <div className="my-2.5 mx-auto w-full max-w-[95%] border-[1.5px] border-black rounded-2xl px-4 py-1.5 space-y-0.5 text-center text-[12px] sm:text-[12.5px]">
-                    <div className="flex flex-wrap items-center justify-center gap-2">
+                <div className="mt-4 mb-4 mx-auto w-full max-w-[92%] border-[1.5px] border-black rounded-3xl px-5 py-2 space-y-0.5 text-center text-[14.5px] sm:text-[15px]">
+                    <div className="flex items-center justify-center gap-2">
                         <span className="font-black">الاسم الشخصي:</span>
                         <span className="font-black text-black">{profile.boxData.firstName}</span>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
+                    <div className="flex items-center justify-center gap-2">
                         <span className="font-black">الاسم العائلي:</span>
                         <span className="font-black text-black">{profile.boxData.lastName}</span>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
+                    <div className="flex items-center justify-center gap-2">
                         <span className="font-black">العنوان:</span>
                         <span className="font-black text-black">{profile.boxData.address}</span>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
+                    <div className="flex items-center justify-center gap-2">
                         <span className="font-black">الهاتف:</span>
                         <span className="font-black text-black" dir="ltr">{profile.boxData.phone}</span>
                     </div>
                 </div>
 
                 {/* نص الشهادة */}
-                <div className="space-y-0.5 leading-[1.38]">
-                    <div className="flex flex-wrap items-baseline gap-1.5">
+                <div className="space-y-1 leading-[1.62]">
+                    <div className="flex items-baseline gap-1.5">
                         <span className="shrink-0">اشهد ان السيد(ة)</span>
-                        <span className="flex-1 font-black px-1.5 break-words">
+                        <span className="flex-1 font-black px-1.5 truncate">
                             {fullName || '..........................................................................................'}
                         </span>
                     </div>
 
-                    <div className="flex flex-wrap items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-1.5">
                         <span className="shrink-0">الحامل (ة)لبطاقة التعريف الوطنية رقم</span>
-                        <span className="flex-1 font-black uppercase px-1.5 break-words">
+                        <span className="flex-1 font-black uppercase px-1.5 truncate">
                             {cin || '.......................................................................'}
                         </span>
                     </div>
 
-                    <div className="flex flex-wrap items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-1.5">
                         <span className="shrink-0">الرقم الممنوح من طرف الإدارة(référence web)</span>
                         {webRef ? (
                             <span className="font-black px-1.5 break-all" dir="ltr">
                                 {webRef}
                             </span>
                         ) : (
-                            <span className="flex-1 border-b border-dotted border-black min-h-[14px]" />
+                            <span className="flex-1 border-b border-dotted border-black min-h-[16px]" />
                         )}
                     </div>
 
-                    <div className="flex flex-wrap items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-1.5">
                         <span className="shrink-0">بناء على عقد التكوين الموقع بين الطرفين بتاريخ</span>
-                        <span className="flex-1 font-black px-1.5 break-words">
+                        <span className="flex-1 font-black px-1.5 truncate">
                             {contractDate || '..................................................'}
                         </span>
                     </div>
@@ -333,16 +333,16 @@ export default function EndTrainingCertPrint({
 
                     <div className="space-y-0.5 pt-0.5">
                         <p>وقد اشرف على التكوين النظري المدرب الوارد اسمه بعده:</p>
-                        <div className="flex flex-wrap items-baseline gap-4 text-[11.5px] sm:text-[12px]">
+                        <div className="flex flex-wrap items-baseline gap-5 text-[14px] sm:text-[14.5px]">
                             <span>
                                 اسم المدرب :{' '}
-                                <strong className="font-black text-black">
+                                <strong className="font-black text-[14.5px] sm:text-[15px] text-black">
                                     {profile.instructorName}
                                 </strong>
                             </span>
                             <span>
                                 رقم رخصته:{' '}
-                                <strong className="font-black text-black">
+                                <strong className="font-black text-[14.5px] sm:text-[15px] text-black">
                                     {profile.instructorLicense}
                                 </strong>
                             </span>
@@ -351,16 +351,16 @@ export default function EndTrainingCertPrint({
 
                     <div className="space-y-0.5">
                         <p>واشرف على التكوين التطبيقي المدرب الوارد اسمه بعده:</p>
-                        <div className="flex flex-wrap items-baseline gap-4 text-[11.5px] sm:text-[12px]">
+                        <div className="flex flex-wrap items-baseline gap-5 text-[14px] sm:text-[14.5px]">
                             <span>
                                 اسم المدرب:{' '}
-                                <strong className="font-black text-black">
+                                <strong className="font-black text-[14.5px] sm:text-[15px] text-black">
                                     {profile.instructorName}
                                 </strong>
                             </span>
                             <span>
                                 رقم رخصته :{' '}
-                                <strong className="font-black text-black">
+                                <strong className="font-black text-[14.5px] sm:text-[15px] text-black">
                                     {profile.instructorLicense}
                                 </strong>
                             </span>
@@ -373,15 +373,15 @@ export default function EndTrainingCertPrint({
                         <span className="font-black">{profile.vehiclePlate}</span> في اسم المؤسسة:
                     </p>
                 </div>
-            </div>
 
-            {/* الطابع والتوقيع داخل نفس الصفحة A4 */}
-            <div className="mt-4 pt-1">
-                <div className="grid grid-cols-2 gap-4 items-start text-center font-black text-[11.5px] sm:text-[12px]">
-                    <div>طابع المؤسسة واسم الممثل القانوني للمؤسسة:</div>
-                    <div>اسم وتوقيع المرشح(ة):</div>
+                {/* الطابع والتوقيع هابطين مزيان لتحت بلا إطار خارجي حول الصفحة */}
+                <div className="mt-12">
+                    <div className="grid grid-cols-2 gap-6 items-start text-center font-black">
+                        <div>طابع المؤسسة واسم الممثل القانوني للمؤسسة:</div>
+                        <div>اسم وتوقيع المرشح(ة):</div>
+                    </div>
+                    <div className="min-h-[54px]" />
                 </div>
-                <div className="min-h-[34px]" />
             </div>
         </div>
     );
@@ -414,7 +414,7 @@ export default function EndTrainingCertPrint({
                         </div>
                     </div>
 
-                    <div className="p-4 sm:p-6 overflow-y-auto bg-slate-100 flex justify-center select-text">
+                    <div className="p-5 sm:p-7 overflow-y-auto bg-slate-100 flex justify-center select-text">
                         <div className="w-full max-w-[196mm]">
                             {renderCertificate()}
                         </div>
@@ -478,10 +478,33 @@ export default function EndTrainingCertPrint({
                     .cert-sheet {
                         width: 100% !important;
                         max-width: 100% !important;
-                        min-height: 285mm !important;
-                        max-height: 286mm !important;
+                        border: none !important;
                         box-sizing: border-box !important;
-                        overflow: hidden !important;
+                        font-size: 14px !important;
+                        line-height: 1.62 !important;
+                        padding-top: 10px !important;
+                        padding-bottom: 8px !important;
+                    }
+
+                    .cert-sheet h1 {
+                        font-size: 21px !important;
+                        margin-bottom: 14px !important;
+                    }
+
+                    .cert-sheet .mt-4.mb-4 {
+                        margin-top: 14px !important;
+                        margin-bottom: 14px !important;
+                        padding-top: 8px !important;
+                        padding-bottom: 8px !important;
+                        font-size: 14.5px !important;
+                    }
+
+                    .cert-sheet .mt-12 {
+                        margin-top: 34px !important;
+                    }
+
+                    .cert-sheet .min-h-\\[54px\\] {
+                        min-height: 54px !important;
                     }
                 }
             `}</style>
