@@ -480,31 +480,31 @@ export default function EndTrainingCertPrint({
                         max-width: 100% !important;
                         border: none !important;
                         box-sizing: border-box !important;
-                        font-size: 14px !important;
-                        line-height: 1.62 !important;
-                        padding-top: 10px !important;
-                        padding-bottom: 8px !important;
+                        font-size: 13.5px !important;
+                        line-height: 1.56 !important;
+                        padding-top: 8px !important;
+                        padding-bottom: 6px !important;
                     }
 
                     .cert-sheet h1 {
-                        font-size: 21px !important;
-                        margin-bottom: 14px !important;
+                        font-size: 20px !important;
+                        margin-bottom: 12px !important;
                     }
 
                     .cert-sheet .mt-4.mb-4 {
-                        margin-top: 14px !important;
-                        margin-bottom: 14px !important;
+                        margin-top: 12px !important;
+                        margin-bottom: 12px !important;
                         padding-top: 8px !important;
                         padding-bottom: 8px !important;
-                        font-size: 14.5px !important;
+                        font-size: 14px !important;
                     }
 
                     .cert-sheet .mt-12 {
-                        margin-top: 34px !important;
+                        margin-top: 28px !important;
                     }
 
                     .cert-sheet .min-h-\\[54px\\] {
-                        min-height: 54px !important;
+                        min-height: 44px !important;
                     }
                 }
             `}</style>
