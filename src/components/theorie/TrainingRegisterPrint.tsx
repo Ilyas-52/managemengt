@@ -322,8 +322,8 @@ const mapStudentToCandidate = (
         contractRef: declRef,
         trainingCertificateNumber: declRef,
         trainingEndDate: card.trainingEndDate || student.training_end_date || student.trainingEndDate || '',
-        theoryHours: card.theoryHours ?? student.theory_hours ?? student.theoryHours ?? profile.theoryHours,
-        practicalHours: card.practicalHours ?? student.practical_hours ?? student.practicalHours ?? profile.practicalHours,
+        theoryHours: 20,
+        practicalHours: 20,
         examLanguage: student.exam_language || student.examLanguage || profile.defaultLanguage,
         sessionPassed: passedInfo.sessionLabel,
         sessionPassedDate: resolvedPassedDate,
@@ -629,8 +629,7 @@ export default function TrainingRegisterPrint({
                             const endDate = formatDateSlash(item?.trainingEndDate);
                             const category = item ? 'B' : '';
                             const lang = item?.examLanguage || item?.language || profile.defaultLanguage;
-                            const tHours = item?.theoryHours ?? profile.theoryHours;
-                            const pHours = item?.practicalHours ?? profile.practicalHours;
+                            const fixedHours = 20;
 
                             return (
                                 <tr key={index} className="h-[82px]">
@@ -663,10 +662,10 @@ export default function TrainingRegisterPrint({
                                         <div dir="ltr">{profile.instructorLicense}</div>
                                     </td>
                                     <td className="border border-black px-1 font-black text-black text-[14px]">
-                                        {item ? tHours : ''}
+                                        {fixedHours}
                                     </td>
                                     <td className="border border-black px-1 font-black text-black text-[14px]">
-                                        {item ? pHours : ''}
+                                        {fixedHours}
                                     </td>
                                     <td className="border border-black px-1.5 font-black text-black text-[12px] whitespace-nowrap" dir="ltr">
                                         {profile.vehiclePlate}
@@ -700,7 +699,7 @@ export default function TrainingRegisterPrint({
                 <div className="bg-white w-full max-w-[1120px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[95vh] flex flex-col">
                     <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs sm:text-sm font-black text-slate-800">
-                            سجل شهادة التكوين النظري والتطبيقي — صنف B ({MONTH_NAMES_AR[targetMonth]} {targetYear}) — {profile.label} (A4 أفقي) ({sourceRows.length}/{MAX_ROWS_PER_PAGE})
+                            سجل شهادة التكوين النظري والتطبيقي — صنف B ({MONTH_NAMES_AR[targetMonth]} {targetYear}) — {profile.label}  ({sourceRows.length}/{MAX_ROWS_PER_PAGE})
                         </span>
 
                         <div className="flex items-center gap-2">
