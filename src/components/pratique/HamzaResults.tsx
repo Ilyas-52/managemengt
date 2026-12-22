@@ -1,12 +1,11 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
     User, CheckCircle2, Save,
     GraduationCap, Car, LockIcon,
     AlertCircle, Trash2, Calendar
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { supabase } from '@/lib/supabase';
 
 import { Student, ExamResult } from '@/types/dashboard';
 
@@ -17,10 +16,36 @@ interface Props {
     selectedAgency: any;
 }
 
+const HIDDEN_RESULTS_STORAGE_KEY = 'hamza_results_hidden_ids_v1';
+
 export default function HamzaResults({ students, examResults, updateResult, selectedAgency }: Props) {
     const [localChanges, setLocalChanges] = useState<Record<string, Partial<ExamResult> & { success_date?: string }>>({});
     const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
     const [loading, setLoading] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            const raw = window.localStorage.getItem(HIDDEN_RESULTS_STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    setHiddenIds(parsed);
+                }
+            }
+        } catch (err) {
+            console.error('Error loading hidden results ids:', err);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            window.localStorage.setItem(HIDDEN_RESULTS_STORAGE_KEY, JSON.stringify(hiddenIds));
+        } catch (err) {
+            console.error('Error saving hidden results ids:', err);
+        }
+    }, [hiddenIds]);
 
     const handleLocalUpdate = (studentId: string, field: string, value: any) => {
         setLocalChanges((prev) => ({
@@ -32,29 +57,16 @@ export default function HamzaResults({ students, examResults, updateResult, sele
         }));
     };
 
-    const handleDeleteWinnerResult = async (studentId: string, studentName: string) => {
-        if (!window.confirm(`هل أنت متأكد من حذف سجل الامتحان للمترشح "${studentName}"؟`)) return;
-        setLoading(studentId);
-        try {
-            const { error } = await supabase
-                .from('exam_results')
-                .delete()
-                .eq('student_id', studentId);
+    // ✅ حذف/إخفاء من صفحة HamzaResults فقط بدون المساس بقاعدة البيانات أو باقي الصفحات
+    const handleDeleteWinnerResult = (studentId: string, studentName: string) => {
+        if (!window.confirm(`هل أنت متأكد من إخفاء المترشح "${studentName}" من صفحة النتائج؟`)) return;
 
-            if (error) throw error;
-
-            setHiddenIds((prev) => ({ ...prev, [studentId]: true }));
-            setLocalChanges((prev) => {
-                const copy = { ...prev };
-                delete copy[studentId];
-                return copy;
-            });
-        } catch (err: any) {
-            console.error("❌ Delete Error:", err.message);
-            alert("وقع مشكل فـ الحذف: " + err.message);
-        } finally {
-            setLoading(null);
-        }
+        setHiddenIds((prev) => ({ ...prev, [String(studentId)]: true }));
+        setLocalChanges((prev) => {
+            const copy = { ...prev };
+            delete copy[String(studentId)];
+            return copy;
+        });
     };
 
     return (
@@ -62,7 +74,7 @@ export default function HamzaResults({ students, examResults, updateResult, sele
 
             {students
                 .filter(student =>
-                    !hiddenIds[student.id] &&
+                    !hiddenIds[String(student.id)] &&
                     (student.exam_date && student.exam_date.trim() !== '') &&
                     (student.agence_id === selectedAgency?.id)
                 )
@@ -125,8 +137,8 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                             type="button"
                                             disabled={loading === student.id}
                                             onClick={() => handleDeleteWinnerResult(student.id, name)}
-                                            className="bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white px-4 py-2 rounded-2xl flex items-center gap-1.5 shadow-lg transition-all active:scale-95 text-[11px] font-black italic"
-                                            title="حذف المترشح بعد النجاح النهائي"
+                                            className="bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white px-4 py-2 rounded-2xl flex items-center gap-1.5 shadow-lg transition-all active:scale-95 text-[11px] font-black italic cursor-pointer"
+                                            title="حذف المترشح من هذه الصفحة فقط"
                                         >
                                             <Trash2 size={15} />
                                             <span>حذف</span>
