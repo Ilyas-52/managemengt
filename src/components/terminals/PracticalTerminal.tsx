@@ -903,12 +903,13 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 </div>
 
                 <PracticalPlanningModal
-                    showModal={showModal}
-                    setShowModal={setShowModal}
-                    students={students}
-                    addOrUpdateStudent={addOrUpdateStudent}
-                    examResults={examResults}
-                />
+    showModal={showModal}
+    setShowModal={setShowModal}
+    students={students}
+    addOrUpdateStudent={addOrUpdateStudent}
+    examResults={examResults}
+    hamzaAttendance={attendanceData}
+/>
             </div>
 
             {/* Fleet Operations Modal */}
