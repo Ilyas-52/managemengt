@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Calendar, Fuel, TrendingUp, CheckCircle2, Clock, FileText, UserCircle, LogOut, X, ClipboardList } from 'lucide-react';
+import { Calendar, Fuel, TrendingUp, CheckCircle2, Clock, FileText, UserCircle, LogOut, X, ClipboardList, AlertTriangle, BellRing } from 'lucide-react';
 
 // Shared Components
 import PracticalPlanning from '@/components/pratique/HamzaPlanning';
@@ -74,10 +74,30 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
     const [ledger, setLedger] = useState<CashRecord[]>([]);
     const [totalCash, setTotalCash] = useState<number>(0);
     const [vehicleLog, setVehicleLog] = useState<Partial<VehicleLog>>({ mileage_start: 0, mileage_end: 0, fuel_expense: 0 });
+    const [persistedMileage, setPersistedMileage] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
     const [newEntry, setNewEntry] = useState({ type: 'recette', category: 'transport_exam', amount: 0, student_name: '', external_name: '' });
     const [examResults, setExamResults] = useState<ExamResult[]>([]);
     const [vehicles, setVehicles] = useState<any[]>([]);
     void vehicles;
+
+    const topMileageReminders = useMemo(() => {
+        const now = new Date();
+        const day = now.getDay();
+        const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+        const startKm = persistedMileage.start;
+        const endKm = persistedMileage.end;
+
+        const showStartReminder =
+            startKm <= 0 &&
+            ((day === 1 && currentMinutes >= 8 * 60) || day === 0 || day >= 2);
+
+        const showEndReminder =
+            endKm <= 0 &&
+            ((day === 5 && currentMinutes >= 17 * 60) || day === 6 || day === 0);
+
+        return { showStartReminder, showEndReminder };
+    }, [persistedMileage.start, persistedMileage.end]);
 
     const getMonday = (d: string): Date => {
         const [year, month, day] = d.split('-').map(Number);
@@ -144,10 +164,14 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             setStudents(fetchedStudents);
             setAttendanceData(attRes.data || []);
             setVehicles(vehRes.data || []);
-            setVehicleLog(logRes.data || { mileage_start: 0, mileage_end: 0, fuel_expense: 0 });
+            const currentLog = logRes.data || { mileage_start: 0, mileage_end: 0, fuel_expense: 0 };
+            setVehicleLog(currentLog);
+            setPersistedMileage({
+                start: Number(currentLog.mileage_start) || 0,
+                end: Number(currentLog.mileage_end) || 0,
+            });
             setExamResults(examRes.data || []);
 
-            // معالجة المداخيل ابتداءً من 12 ديسمبر 2026 بالتوقيت المحلي وبشمل ساعات إضافية نفس الوكالة
             if (ledgRes.data) {
                 const targetInstructorNorm = String(instructorName || '').trim().toLowerCase();
 
@@ -182,7 +206,6 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 setTotalCash(0);
             }
 
-            // جلب الجدول الزمني (النسخة القارة Master Template)
             const { data: schData } = await supabase
                 .from('weekly_schedules')
                 .select('*')
@@ -422,6 +445,11 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             }, { onConflict: 'staff_name,week_start_date' });
 
             if (error) throw error;
+
+            setPersistedMileage({
+                start: Number(vehicleLog.mileage_start) || 0,
+                end: Number(vehicleLog.mileage_end) || 0,
+            });
 
             if (Number(vehicleLog.mileage_start) > 0 && Number(vehicleLog.mileage_end) === 0) {
                 await supabase.from('notifications').insert([{
@@ -780,6 +808,48 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
     return (
         <div className="min-h-screen w-full bg-[#F8FAFB] p-2 sm:p-8 lg:p-12 font-black italic uppercase tracking-tighter" dir="rtl">
             <div className="max-w-7xl mx-auto space-y-6 sm:space-y-10">
+                {(topMileageReminders.showStartReminder || topMileageReminders.showEndReminder) && (
+                    <div className="space-y-2.5">
+                        {topMileageReminders.showStartReminder && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveTab('vehicle');
+                                    localStorage.setItem(`${instructorName}_tab`, 'vehicle');
+                                }}
+                                className="w-full flex items-center justify-between gap-3 p-4 rounded-2xl sm:rounded-3xl bg-red-600 text-white border-2 border-red-700 shadow-lg hover:bg-red-700 transition-all text-right cursor-pointer"
+                            >
+                                <div className="flex items-center gap-3">
+                                    <AlertTriangle size={22} className="shrink-0" />
+                                    <span className="text-xs sm:text-sm font-black italic">
+                                        خاص تعمر عداد البداية اليوم الاثنين
+                                    </span>
+                                </div>
+                                <span className="text-[11px] bg-white/20 px-3 py-1 rounded-xl shrink-0">سجل السيارة</span>
+                            </button>
+                        )}
+
+                        {topMileageReminders.showEndReminder && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveTab('vehicle');
+                                    localStorage.setItem(`${instructorName}_tab`, 'vehicle');
+                                }}
+                                className="w-full flex items-center justify-between gap-3 p-4 rounded-2xl sm:rounded-3xl bg-amber-50 border-2 border-amber-400 text-amber-950 shadow-sm hover:bg-amber-100 transition-all text-right cursor-pointer"
+                            >
+                                <div className="flex items-center gap-3">
+                                    <BellRing size={22} className="text-amber-600 shrink-0" />
+                                    <span className="text-xs sm:text-sm font-black italic">
+                                        خاص تعمر عداد النهاية اليوم الجمعة
+                                    </span>
+                                </div>
+                                <span className="text-[11px] bg-amber-400/30 px-3 py-1 rounded-xl shrink-0">سجل السيارة</span>
+                            </button>
+                        )}
+                    </div>
+                )}
+
                 <div className="bg-white border-2 border-slate-100 p-4 sm:p-8 rounded-[25px] sm:rounded-[40px] shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 sm:gap-6">
                     <div className="flex items-center gap-3 sm:gap-5">
                         <div className="p-3 sm:p-4 bg-emerald-50 rounded-2xl sm:rounded-3xl border-2 border-emerald-100 text-emerald-600">
@@ -903,13 +973,13 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 </div>
 
                 <PracticalPlanningModal
-    showModal={showModal}
-    setShowModal={setShowModal}
-    students={students}
-    addOrUpdateStudent={addOrUpdateStudent}
-    examResults={examResults}
-    hamzaAttendance={attendanceData}
-/>
+                    showModal={showModal}
+                    setShowModal={setShowModal}
+                    students={students}
+                    addOrUpdateStudent={addOrUpdateStudent}
+                    examResults={examResults}
+                    hamzaAttendance={attendanceData}
+                />
             </div>
 
             {/* Fleet Operations Modal */}

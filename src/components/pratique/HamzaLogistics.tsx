@@ -1,7 +1,7 @@
 'use client';
-import { Save, Car, Gauge, Fuel } from 'lucide-react';
+import { useMemo, useState, useEffect } from 'react';
+import { Save, Car, Gauge, Fuel, AlertTriangle, BellRing } from 'lucide-react';
 import { motion } from 'framer-motion';
-
 
 import { VehicleLog } from '@/types/dashboard';
 
@@ -13,9 +13,24 @@ interface LogisticsProps {
 }
 
 export default function HamzaLogistics({ vehicleLog, setVehicleLog, saveVehicleLog, loading }: LogisticsProps) {
+    const [savedStartKm, setSavedStartKm] = useState<number>(Number(vehicleLog.mileage_start) || 0);
+    const [savedEndKm, setSavedEndKm] = useState<number>(Number(vehicleLog.mileage_end) || 0);
+
+    useEffect(() => {
+        if (!loading) {
+            setSavedStartKm(Number(vehicleLog.mileage_start) || 0);
+            setSavedEndKm(Number(vehicleLog.mileage_end) || 0);
+        }
+    }, [loading]);
 
     const handleWheel = (e: React.WheelEvent<HTMLInputElement>) => {
         (e.target as HTMLInputElement).blur();
+    };
+
+    const handleSaveClick = async () => {
+        await saveVehicleLog();
+        setSavedStartKm(Number(vehicleLog.mileage_start) || 0);
+        setSavedEndKm(Number(vehicleLog.mileage_end) || 0);
     };
 
     const inputFields = [
@@ -23,6 +38,22 @@ export default function HamzaLogistics({ vehicleLog, setVehicleLog, saveVehicleL
         { label: 'عداد النهاية (KM)', key: 'mileage_end', icon: <Gauge size={18} /> },
         { label: 'مصاريف الوقود (DH)', key: 'fuel_expense', icon: <Fuel size={18} /> }
     ];
+
+    const reminders = useMemo(() => {
+        const now = new Date();
+        const day = now.getDay();
+        const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+        const showStartReminder =
+            savedStartKm <= 0 &&
+            ((day === 1 && currentMinutes >= 8 * 60) || day === 0 || day >= 2);
+
+        const showEndReminder =
+            savedEndKm <= 0 &&
+            ((day === 5 && currentMinutes >= 17 * 60) || day === 6 || day === 0);
+
+        return { showStartReminder, showEndReminder };
+    }, [savedStartKm, savedEndKm]);
 
     return (
         <motion.div
@@ -41,6 +72,28 @@ export default function HamzaLogistics({ vehicleLog, setVehicleLog, saveVehicleL
                         <h2 className="text-xl font-black text-slate-800 italic uppercase">سجل السيارة</h2>
                     </div>
                 </div>
+
+                {(reminders.showStartReminder || reminders.showEndReminder) && (
+                    <div className="space-y-3" dir="rtl">
+                        {reminders.showStartReminder && (
+                            <div className="flex items-center gap-3 p-4 rounded-2xl bg-red-600 text-white border-2 border-red-700 shadow-md">
+                                <AlertTriangle size={22} className="shrink-0" />
+                                <p className="text-xs sm:text-sm font-black italic">
+                                    خاص تعمر عداد البداية اليوم الاثنين
+                                </p>
+                            </div>
+                        )}
+
+                        {reminders.showEndReminder && (
+                            <div className="flex items-center gap-3 p-4 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 shadow-sm">
+                                <BellRing size={22} className="text-amber-600 shrink-0" />
+                                <p className="text-xs sm:text-sm font-black italic">
+                                    خاص تعمر عداد النهاية اليوم الجمعة
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* الـ Inputs مسـتّـفين ناضيين */}
                 <div className="space-y-8">
@@ -67,7 +120,7 @@ export default function HamzaLogistics({ vehicleLog, setVehicleLog, saveVehicleL
                     <div className="pt-6">
                         <button
                             disabled={loading}
-                            onClick={saveVehicleLog}
+                            onClick={handleSaveClick}
                             style={{ backgroundColor: '#1dbf73', opacity: 1 }}
                             className="w-full h-16 rounded-2xl font-black text-white text-lg flex items-center justify-center gap-3 shadow-lg active:scale-95 disabled:bg-slate-300 transition-all border-none outline-none"
                         >
