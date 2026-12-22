@@ -2,7 +2,20 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Calendar, Fuel, TrendingUp, CheckCircle2, Clock, FileText, UserCircle, LogOut, X, ClipboardList, AlertTriangle, BellRing } from 'lucide-react';
+import {
+    Calendar,
+    Fuel,
+    TrendingUp,
+    CheckCircle2,
+    Clock,
+    FileText,
+    UserCircle,
+    LogOut,
+    X,
+    ClipboardList,
+    AlertTriangle,
+    BellRing,
+} from 'lucide-react';
 
 // Shared Components
 import PracticalPlanning from '@/components/pratique/HamzaPlanning';
@@ -40,7 +53,12 @@ const toLocalIsoDate = (raw?: string | null): string => {
     return `${y}-${m}-${d}`;
 };
 
-export default function PracticalTerminal({ instructorName, agenceId, agenceName, selectedAgency: providedAgency }: PracticalTerminalProps) {
+export default function PracticalTerminal({
+    instructorName,
+    agenceId,
+    agenceName,
+    selectedAgency: providedAgency,
+}: PracticalTerminalProps) {
     const selectedAgency = providedAgency || { id: agenceId, name: agenceName };
     const [loading, setLoading] = useState(true);
     const [weekDate, setWeekDate] = useState(() => toLocalIsoDate(new Date().toISOString()));
@@ -66,21 +84,39 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
         tuesday: { morning: [], evening: [] },
         wednesday: { morning: [], evening: [] },
         thursday: { morning: [], evening: [] },
-        friday: { morning: [], evening: [] }
+        friday: { morning: [], evening: [] },
     });
     const [isEditing, setIsEditing] = useState(false);
     const [showModal, setShowModal] = useState<{ day: string; type: string; index?: number } | null>(null);
     const [attendanceData, setAttendanceData] = useState<AttendanceRecord[]>([]);
     const [ledger, setLedger] = useState<CashRecord[]>([]);
     const [totalCash, setTotalCash] = useState<number>(0);
-    const [vehicleLog, setVehicleLog] = useState<Partial<VehicleLog>>({ mileage_start: 0, mileage_end: 0, fuel_expense: 0 });
-    const [persistedMileage, setPersistedMileage] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
-    const [newEntry, setNewEntry] = useState({ type: 'recette', category: 'transport_exam', amount: 0, student_name: '', external_name: '' });
+    const [vehicleLog, setVehicleLog] = useState<Partial<VehicleLog>>({
+        mileage_start: 0,
+        mileage_end: 0,
+        fuel_expense: 0,
+    });
+    const [persistedMileage, setPersistedMileage] = useState<{ start: number; end: number }>({
+        start: 0,
+        end: 0,
+    });
+    const [hasLoadedLog, setHasLoadedLog] = useState(false);
+    const [newEntry, setNewEntry] = useState({
+        type: 'recette',
+        category: 'transport_exam',
+        amount: 0,
+        student_name: '',
+        external_name: '',
+    });
     const [examResults, setExamResults] = useState<ExamResult[]>([]);
     const [vehicles, setVehicles] = useState<any[]>([]);
     void vehicles;
 
     const topMileageReminders = useMemo(() => {
+        if (!hasLoadedLog) {
+            return { showStartReminder: false, showEndReminder: false };
+        }
+
         const now = new Date();
         const day = now.getDay();
         const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -97,7 +133,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             ((day === 5 && currentMinutes >= 17 * 60) || day === 6 || day === 0);
 
         return { showStartReminder, showEndReminder };
-    }, [persistedMileage.start, persistedMileage.end]);
+    }, [hasLoadedLog, persistedMileage.start, persistedMileage.end]);
 
     const getMonday = (d: string): Date => {
         const [year, month, day] = d.split('-').map(Number);
@@ -141,14 +177,19 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             const [stRes, attRes, logRes, ledgRes, examRes, vehRes] = await Promise.all([
                 supabase.from('students').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false }),
                 supabase.from('lesson_attendance').select('*').eq('agence_id', agenceId).eq('instructor_name', instructorName),
-                supabase.from('vehicle_logs').select('*').eq('staff_name', instructorName).eq('agence_id', agenceId).eq('week_start_date', mondayStr).maybeSingle(),
-
-                supabase.from('petty_cash_ledger')
+                supabase
+                    .from('vehicle_logs')
+                    .select('*')
+                    .eq('staff_name', instructorName)
+                    .eq('agence_id', agenceId)
+                    .eq('week_start_date', mondayStr)
+                    .maybeSingle(),
+                supabase
+                    .from('petty_cash_ledger')
                     .select('*')
                     .eq('agence_id', agenceId)
                     .eq('type', 'recette')
                     .order('created_at', { ascending: false }),
-
                 supabase.from('exam_results').select('*').eq('agence_id', agenceId),
                 supabase.from('vehicles').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false }),
             ]);
@@ -164,6 +205,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             setStudents(fetchedStudents);
             setAttendanceData(attRes.data || []);
             setVehicles(vehRes.data || []);
+
             const currentLog = logRes.data || { mileage_start: 0, mileage_end: 0, fuel_expense: 0 };
             setVehicleLog(currentLog);
             setPersistedMileage({
@@ -236,14 +278,15 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                         wednesday: { morning: [], evening: [] },
                         thursday: { morning: [], evening: [] },
                         friday: { morning: [], evening: [] },
-                        saturday: { morning: [], evening: [] }
+                        saturday: { morning: [], evening: [] },
                     });
                 }
                 setIsEditing(false);
             }
         } catch (err) {
-            console.error("Fetch Error:", err);
+            console.error('Fetch Error:', err);
         } finally {
+            setHasLoadedLog(true);
             setLoading(false);
         }
     }, [weekDate, agenceId, instructorName]);
@@ -254,7 +297,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
 
     const toggleLesson = async (studentId: string, studentName: string, lessonNum: number, currentStatus: boolean) => {
         if (currentStatus) {
-            alert("⚠️ هاد الحصة مسجلة مسبقاً، ميمكنش تبدلها.");
+            alert('⚠️ هاد الحصة مسجلة مسبقاً، ميمكنش تبدلها.');
             return;
         }
 
@@ -268,7 +311,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 isPrevDone = Array.isArray(record?.extra_lessons) && record.extra_lessons.includes(prevLessonNum);
             }
             if (!isPrevDone) {
-                alert(` يجب تسجيل الحصة التي قبلها اولا`);
+                alert(' يجب تسجيل الحصة التي قبلها اولا');
                 return;
             }
         }
@@ -292,15 +335,18 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                     return a;
                 });
             }
-            return [...prev, {
-                id: `temp-${Date.now()}`,
-                student_id: studentId,
-                student_name: studentName,
-                ...(isExtra ? { extra_lessons: [lessonNum] } : { [`s${lessonNum}`]: newStatusDate }),
-                agence_id: agenceId,
-                instructor_name: instructorName,
-                lesson_date: newStatusDate
-            } as AttendanceRecord];
+            return [
+                ...prev,
+                {
+                    id: `temp-${Date.now()}`,
+                    student_id: studentId,
+                    student_name: studentName,
+                    ...(isExtra ? { extra_lessons: [lessonNum] } : { [`s${lessonNum}`]: newStatusDate }),
+                    agence_id: agenceId,
+                    instructor_name: instructorName,
+                    lesson_date: newStatusDate,
+                } as AttendanceRecord,
+            ];
         });
 
         try {
@@ -310,7 +356,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 agence_id: agenceId,
                 agency: agenceName,
                 instructor_name: instructorName,
-                updated_at: newStatusDate
+                updated_at: newStatusDate,
             };
 
             if (isExtra) {
@@ -328,18 +374,19 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             const { error } = await supabase.from('lesson_attendance').upsert(updateData, { onConflict: 'student_id' });
             if (error) throw error;
 
-            await supabase.from('notifications').insert([{
-                agence_id: agenceId,
-                agency: agenceName,
-                staff_name: instructorName,
-                message: `المدرب ${instructorName} سجل الحصة رقم ${lessonNum} للمرشح: ${studentName}`,
-                type: 'ATTENDANCE_MARK',
-                category: 'attendance',
-                is_read: false
-            }]);
-
+            await supabase.from('notifications').insert([
+                {
+                    agence_id: agenceId,
+                    agency: agenceName,
+                    staff_name: instructorName,
+                    message: `المدرب ${instructorName} سجل الحصة رقم ${lessonNum} للمرشح: ${studentName}`,
+                    type: 'ATTENDANCE_MARK',
+                    category: 'attendance',
+                    is_read: false,
+                },
+            ]);
         } catch (err: any) {
-            console.error("❌ مشكل فـ التتبع:", err.message);
+            console.error('❌ مشكل فـ التتبع:', err.message);
             initData(false);
         } finally {
             setLoading(false);
@@ -350,7 +397,8 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
         setLoading(true);
         const masterDate = '2000-01-01';
         try {
-            const { data: existingPlan } = await supabase.from('weekly_schedules')
+            const { data: existingPlan } = await supabase
+                .from('weekly_schedules')
                 .select('id')
                 .eq('instructor_name', instructorName)
                 .eq('agence_id', agenceId)
@@ -358,72 +406,80 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 .maybeSingle();
             void existingPlan;
 
-            const { error: scheduleError } = await supabase.from('weekly_schedules').upsert({
-                instructor_name: instructorName,
-                week_start_date: masterDate,
-                schedule_data: schedule,
-                agence_id: agenceId,
-                agency: agenceName
-            }, { onConflict: 'instructor_name,week_start_date' });
+            const { error: scheduleError } = await supabase.from('weekly_schedules').upsert(
+                {
+                    instructor_name: instructorName,
+                    week_start_date: masterDate,
+                    schedule_data: schedule,
+                    agence_id: agenceId,
+                    agency: agenceName,
+                },
+                { onConflict: 'instructor_name,week_start_date' }
+            );
 
             if (scheduleError) throw scheduleError;
 
             const notifMsg = `📝 قام المدرب ${instructorName} بتعديل برنامج العمل`;
 
-            await supabase.from('notifications').insert([{
-                agence_id: agenceId,
-                agency: agenceName,
-                staff_name: instructorName,
-                message: notifMsg,
-                type: 'PLANNING_UPDATE',
-                category: 'planning',
-                is_read: false,
-                created_at: new Date().toISOString()
-            }]);
+            await supabase.from('notifications').insert([
+                {
+                    agence_id: agenceId,
+                    agency: agenceName,
+                    staff_name: instructorName,
+                    message: notifMsg,
+                    type: 'PLANNING_UPDATE',
+                    category: 'planning',
+                    is_read: false,
+                    created_at: new Date().toISOString(),
+                },
+            ]);
 
-            alert("✅ تم ارسال البرنامج الى مدير المؤسسة");
+            alert('✅ تم ارسال البرنامج الى مدير المؤسسة');
             setIsEditing(false);
             initData(false);
         } catch (err: any) {
-            console.error("❌ مشكل فـ العملية:", err.message);
-            alert("وقع مشكل: " + err.message);
+            console.error('❌ مشكل فـ العملية:', err.message);
+            alert('وقع مشكل: ' + err.message);
         } finally {
             setLoading(false);
         }
     };
 
     const handleSmartReset = async () => {
-        if (confirm("هل انت متأكد!؟ سيتم حذف البرنامج نهائياً من قاعدة البيانات")) {
+        if (confirm('هل انت متأكد!؟ سيتم حذف البرنامج نهائياً من قاعدة البيانات')) {
             setLoading(true);
             const masterDate = '2000-01-01';
-            const { error: deleteError } = await supabase.from('weekly_schedules')
+            const { error: deleteError } = await supabase
+                .from('weekly_schedules')
                 .delete()
                 .eq('instructor_name', instructorName)
                 .eq('week_start_date', masterDate)
                 .eq('agence_id', agenceId);
 
             if (!deleteError) {
-                await supabase.from('notifications').insert([{
-                    agence_id: agenceId,
-                    agency: agenceName,
-                    staff_name: instructorName,
-                    message: `🗑️ قام المدرب ${instructorName} بمسح برنامج العمل`,
-                    type: 'PLANNING_DELETE',
-                    category: 'planning',
-                    is_read: false,
-                    created_at: new Date().toISOString()
-                }]);
+                await supabase.from('notifications').insert([
+                    {
+                        agence_id: agenceId,
+                        agency: agenceName,
+                        staff_name: instructorName,
+                        message: `🗑️ قام المدرب ${instructorName} بمسح برنامج العمل`,
+                        type: 'PLANNING_DELETE',
+                        category: 'planning',
+                        is_read: false,
+                        created_at: new Date().toISOString(),
+                    },
+                ]);
                 setSchedule({
                     monday: { morning: [], evening: [] },
                     tuesday: { morning: [], evening: [] },
                     wednesday: { morning: [], evening: [] },
                     thursday: { morning: [], evening: [] },
-                    friday: { morning: [], evening: [] }
+                    friday: { morning: [], evening: [] },
                 });
                 setIsEditing(true);
-                alert("🗑️ تم المسح بنجاح وإبلاغ الإدارة");
+                alert('🗑️ تم المسح بنجاح وإبلاغ الإدارة');
             } else {
-                alert("وقع مشكل فـ المسح: " + deleteError.message);
+                alert('وقع مشكل فـ المسح: ' + deleteError.message);
             }
             setLoading(false);
         }
@@ -433,16 +489,19 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
         setLoading(true);
         const mondayDate = getMondayString(weekDate);
         try {
-            const { error } = await supabase.from('vehicle_logs').upsert({
-                staff_name: instructorName,
-                week_start_date: mondayDate,
-                mileage_start: Number(vehicleLog.mileage_start),
-                mileage_end: Number(vehicleLog.mileage_end),
-                fuel_expense: Number(vehicleLog.fuel_expense),
-                agence_id: agenceId,
-                agency: agenceName,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'staff_name,week_start_date' });
+            const { error } = await supabase.from('vehicle_logs').upsert(
+                {
+                    staff_name: instructorName,
+                    week_start_date: mondayDate,
+                    mileage_start: Number(vehicleLog.mileage_start),
+                    mileage_end: Number(vehicleLog.mileage_end),
+                    fuel_expense: Number(vehicleLog.fuel_expense),
+                    agence_id: agenceId,
+                    agency: agenceName,
+                    updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'staff_name,week_start_date' }
+            );
 
             if (error) throw error;
 
@@ -452,30 +511,34 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             });
 
             if (Number(vehicleLog.mileage_start) > 0 && Number(vehicleLog.mileage_end) === 0) {
-                await supabase.from('notifications').insert([{
-                    agence_id: agenceId,
-                    agency: agenceName,
-                    staff_name: instructorName,
-                    message: `المدرب ${instructorName} سجل كيلومتراج بداية الأسبوع: ${vehicleLog.mileage_start} KM`,
-                    type: 'VEHICLE_START',
-                    category: 'vehicle',
-                    is_read: false
-                }]);
+                await supabase.from('notifications').insert([
+                    {
+                        agence_id: agenceId,
+                        agency: agenceName,
+                        staff_name: instructorName,
+                        message: `المدرب ${instructorName} سجل كيلومتراج بداية الأسبوع: ${vehicleLog.mileage_start} KM`,
+                        type: 'VEHICLE_START',
+                        category: 'vehicle',
+                        is_read: false,
+                    },
+                ]);
             }
             if (Number(vehicleLog.mileage_end) > 0) {
-                await supabase.from('notifications').insert([{
-                    agence_id: agenceId,
-                    agency: agenceName,
-                    staff_name: instructorName,
-                    message: `نهاية الأسبوع: ${instructorName} سجل كيلومتراج النهاية ${vehicleLog.mileage_end} KM ومصاريف المازوط: ${vehicleLog.fuel_expense} DH`,
-                    type: 'VEHICLE_END',
-                    category: 'vehicle',
-                    is_read: false
-                }]);
+                await supabase.from('notifications').insert([
+                    {
+                        agence_id: agenceId,
+                        agency: agenceName,
+                        staff_name: instructorName,
+                        message: `نهاية الأسبوع: ${instructorName} سجل كيلومتراج النهاية ${vehicleLog.mileage_end} KM ومصاريف المازوط: ${vehicleLog.fuel_expense} DH`,
+                        type: 'VEHICLE_END',
+                        category: 'vehicle',
+                        is_read: false,
+                    },
+                ]);
             }
-            alert("⛽ تم ارسال بيانات السيارة لمدير المؤسسة");
+            alert('⛽ تم ارسال بيانات السيارة لمدير المؤسسة');
         } catch (err: any) {
-            alert("وقع مشكل فـ الحفظ: " + err.message);
+            alert('وقع مشكل فـ الحفظ: ' + err.message);
         } finally {
             setLoading(false);
         }
@@ -486,7 +549,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
         const finalAmount = fixedPrice !== undefined ? fixedPrice : Number(newEntry.amount);
 
         if (!finalAmount || finalAmount <= 0) {
-            return alert("المرجو ادخال جميع المعلومات");
+            return alert('المرجو ادخال جميع المعلومات');
         }
 
         const catLabels: Record<string, string> = {
@@ -521,12 +584,12 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 amount: finalAmount,
                 student_name: finalStudentName,
                 student_id: studentId,
-                external_name: newEntry.student_name === 'EXTERNAL_CANDIDATE' ? (newEntry.external_name || null) : null,
+                external_name: newEntry.student_name === 'EXTERNAL_CANDIDATE' ? newEntry.external_name || null : null,
                 week_start_date: getMondayString(weekDate),
                 staff_name: instructorName,
                 agence_id: agenceId,
                 agency: agenceName,
-                created_at: new Date().toISOString()
+                created_at: new Date().toISOString(),
             });
             if (error) throw error;
 
@@ -539,20 +602,22 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 finalDetailMsg = `من عند المرشح: ${newEntry.student_name} (${categoryArabic})`;
             }
 
-            await supabase.from('notifications').insert([{
-                agence_id: agenceId,
-                agency: agenceName,
-                staff_name: instructorName,
-                message: `مدخول جديد 💰: ${instructorName} سجل مبلغ ${finalAmount} DH ${finalDetailMsg}`,
-                type: 'CASH_IN',
-                is_read: false
-            }]);
+            await supabase.from('notifications').insert([
+                {
+                    agence_id: agenceId,
+                    agency: agenceName,
+                    staff_name: instructorName,
+                    message: `مدخول جديد 💰: ${instructorName} سجل مبلغ ${finalAmount} DH ${finalDetailMsg}`,
+                    type: 'CASH_IN',
+                    is_read: false,
+                },
+            ]);
 
             await initData(false);
             setNewEntry({ type: 'recette', category: 'transport_exam', amount: 0, student_name: '', external_name: '' });
-            alert("💰 تم تسجيل المدخول و ارساله لرئيس المؤسسة");
+            alert('💰 تم تسجيل المدخول و ارساله لرئيس المؤسسة');
         } catch (err: any) {
-            alert("وقع مشكل فـ التسجيل: " + err.message);
+            alert('وقع مشكل فـ التسجيل: ' + err.message);
         } finally {
             setLoading(false);
         }
@@ -568,7 +633,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 student_name: cleanName || studentName,
                 agence_id: agenceId,
                 staff_name: instructorName,
-                updated_at: new Date().toISOString()
+                updated_at: new Date().toISOString(),
             };
 
             if (field === 'bulk_update') {
@@ -612,15 +677,10 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             }
 
             if (existingRow?.id) {
-                const { error: updateErr } = await supabase
-                    .from('exam_results')
-                    .update(dataToSave)
-                    .eq('id', existingRow.id);
+                const { error: updateErr } = await supabase.from('exam_results').update(dataToSave).eq('id', existingRow.id);
                 if (updateErr) throw updateErr;
             } else {
-                const { error: insertErr } = await supabase
-                    .from('exam_results')
-                    .insert([dataToSave]);
+                const { error: insertErr } = await supabase.from('exam_results').insert([dataToSave]);
 
                 if (insertErr) {
                     if (insertErr.code === '23505' && cleanName) {
@@ -649,34 +709,35 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                     if (res === 'admis') {
                         notifs.push({
                             message: `🎉 المرشح ${studentName} نجح فـ ${item.name}!`,
-                            type: 'EXAM_SUCCESS'
+                            type: 'EXAM_SUCCESS',
                         });
                     } else if (res === 'echoue') {
                         notifs.push({
                             message: `❌ المرشح ${studentName} سقط فـ ${item.name}.`,
-                            type: 'EXAM_FAILED'
+                            type: 'EXAM_FAILED',
                         });
                     }
                 }
 
                 if (notifs.length > 0) {
-                    await supabase.from('notifications').insert(notifs.map(n => ({
-                        agence_id: agenceId,
-                        agency: agenceName,
-                        staff_name: instructorName,
-                        message: n.message,
-                        type: n.type,
-                        category: 'exams',
-                        is_read: false
-                    })));
+                    await supabase.from('notifications').insert(
+                        notifs.map(n => ({
+                            agence_id: agenceId,
+                            agency: agenceName,
+                            staff_name: instructorName,
+                            message: n.message,
+                            type: n.type,
+                            category: 'exams',
+                            is_read: false,
+                        }))
+                    );
                 }
             }
 
             await initData(false);
-
         } catch (err: any) {
-            console.error("❌ Error Updating Result:", err.message);
-            alert("وقع مشكل فـ الحفظ: " + err.message);
+            console.error('❌ Error Updating Result:', err.message);
+            alert('وقع مشكل فـ الحفظ: ' + err.message);
         } finally {
             setLoading(false);
         }
@@ -706,23 +767,25 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
         try {
             if (fleetFormData.action_type === 'handover') {
                 const uploadedHandoverUrls = await uploadImages(fleetImages);
-                const handoverMapped = uploadedHandoverUrls.map(url => JSON.stringify({ type: 'handover', url: url }));
+                const handoverMapped = uploadedHandoverUrls.map(url => JSON.stringify({ type: 'handover', url }));
 
-                const { error } = await supabase.from('fleet_operations').insert([{
-                    vehicle_name: fleetFormData.vehicle_name,
-                    action_type: 'handover',
-                    operator_name: instructorName,
-                    counterparty_name: fleetFormData.counterparty_name,
-                    log_date: fleetFormData.log_date,
-                    log_time: fleetFormData.log_time,
-                    km_reading: Number(fleetFormData.km_reading),
-                    status: 'open',
-                    images_urls: handoverMapped
-                }]);
+                const { error } = await supabase.from('fleet_operations').insert([
+                    {
+                        vehicle_name: fleetFormData.vehicle_name,
+                        action_type: 'handover',
+                        operator_name: instructorName,
+                        counterparty_name: fleetFormData.counterparty_name,
+                        log_date: fleetFormData.log_date,
+                        log_time: fleetFormData.log_time,
+                        km_reading: Number(fleetFormData.km_reading),
+                        status: 'open',
+                        images_urls: handoverMapped,
+                    },
+                ]);
                 if (error) throw error;
-
             } else {
-                const { data: openRow, error: fetchErr } = await supabase.from('fleet_operations')
+                const { data: openRow, error: fetchErr } = await supabase
+                    .from('fleet_operations')
                     .select('*')
                     .eq('vehicle_name', fleetFormData.vehicle_name)
                     .eq('status', 'open')
@@ -731,17 +794,18 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                     .single();
 
                 if (fetchErr || !openRow) {
-                    throw new Error("لا توجد عملية تسليم مفتوحة لهذه السيارة لتسجيل إرجاعها.");
+                    throw new Error('لا توجد عملية تسليم مفتوحة لهذه السيارة لتسجيل إرجاعها.');
                 }
 
                 const uploadedReturnUrls = await uploadImages(fleetImages);
-                const returnMapped = uploadedReturnUrls.map(url => JSON.stringify({ type: 'return', url: url }));
+                const returnMapped = uploadedReturnUrls.map(url => JSON.stringify({ type: 'return', url }));
 
                 const existingImages = openRow.images_urls || [];
                 const finalCombinedImages = [...existingImages, ...returnMapped];
                 const distance = Number(fleetFormData.km_reading) - Number(openRow.km_reading);
 
-                const { error: updateErr } = await supabase.from('fleet_operations')
+                const { error: updateErr } = await supabase
+                    .from('fleet_operations')
                     .update({
                         log_date_return: fleetFormData.log_date,
                         log_time_return: fleetFormData.log_time,
@@ -749,7 +813,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                         fuel_expenses: Number(fleetFormData.fuel_expenses) || 0,
                         images_urls: finalCombinedImages,
                         distance_traveled: distance,
-                        status: 'closed'
+                        status: 'closed',
                     })
                     .eq('id', openRow.id);
 
@@ -763,16 +827,19 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
             else if (fleetFormData.vehicle_name.includes('Peugeot')) agencyVal = 'Boudinar';
             else if (fleetFormData.vehicle_name.includes('Mercedes 250')) agencyVal = 'Boudinar';
 
-            const notifMsg = fleetFormData.action_type === 'handover'
-                ? `📥 تم تسليم سيارة: ${fleetFormData.vehicle_name}`
-                : `📤 تم إرجاع سيارة: ${fleetFormData.vehicle_name}`;
+            const notifMsg =
+                fleetFormData.action_type === 'handover'
+                    ? `📥 تم تسليم سيارة: ${fleetFormData.vehicle_name}`
+                    : `📤 تم إرجاع سيارة: ${fleetFormData.vehicle_name}`;
 
-            await supabase.from('fleet_operations_notifications').insert([{
-                agency: agencyVal,
-                vehicle_name: fleetFormData.vehicle_name,
-                message: notifMsg,
-                is_read: false
-            }]);
+            await supabase.from('fleet_operations_notifications').insert([
+                {
+                    agency: agencyVal,
+                    vehicle_name: fleetFormData.vehicle_name,
+                    message: notifMsg,
+                    is_read: false,
+                },
+            ]);
 
             alert('✅ تم تسجيل العملية بنجاح');
             setIsFleetModalOpen(false);
@@ -787,7 +854,6 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 fuel_expenses: '',
             });
             setFleetImages([]);
-
         } catch (error: any) {
             alert('Error: ' + error.message);
         } finally {
@@ -799,7 +865,8 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
         if (showModal) {
             const { day, type, index } = showModal;
             const newItems = [...(schedule[day][type] || [])];
-            if (index !== undefined) newItems[index] = name; else newItems.push(name);
+            if (index !== undefined) newItems[index] = name;
+            else newItems.push(name);
             setSchedule({ ...schedule, [day]: { ...schedule[day], [type]: newItems } });
             setShowModal(null);
         }
@@ -884,7 +951,7 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                             <input
                                 type="date"
                                 value={weekDate}
-                                onChange={(e) => setWeekDate(e.target.value)}
+                                onChange={e => setWeekDate(e.target.value)}
                                 className="bg-transparent text-slate-900 font-black outline-none text-sm sm:text-lg cursor-pointer flex-1 text-right"
                                 style={{ direction: 'ltr', textAlign: 'right' }}
                             />
@@ -900,8 +967,19 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                         { id: 'results', label: 'الامتحانات', icon: FileText },
                         { id: 'extra_hours', label: 'الساعات الإضافية', icon: Clock },
                     ].map(tab => (
-                        <button type="button" key={tab.id} onClick={() => { setActiveTab(tab.id); localStorage.setItem(`${instructorName}_tab`, tab.id); }}
-                            className={`px-5 py-3.5 sm:px-8 sm:py-5 rounded-xl sm:rounded-[2rem] text-[11px] sm:text-[13px] font-black flex items-center gap-2 sm:gap-3 transition-all duration-300 whitespace-nowrap ${activeTab === tab.id ? 'bg-white text-slate-900 shadow-md border-2 border-slate-200 scale-105' : 'text-slate-400 hover:text-slate-600'}`}>
+                        <button
+                            type="button"
+                            key={tab.id}
+                            onClick={() => {
+                                setActiveTab(tab.id);
+                                localStorage.setItem(`${instructorName}_tab`, tab.id);
+                            }}
+                            className={`px-5 py-3.5 sm:px-8 sm:py-5 rounded-xl sm:rounded-[2rem] text-[11px] sm:text-[13px] font-black flex items-center gap-2 sm:gap-3 transition-all duration-300 whitespace-nowrap ${
+                                activeTab === tab.id
+                                    ? 'bg-white text-slate-900 shadow-md border-2 border-slate-200 scale-105'
+                                    : 'text-slate-400 hover:text-slate-600'
+                            }`}
+                        >
                             <tab.icon size={16} className={activeTab === tab.id ? 'text-emerald-500' : ''} />
                             {tab.label}
                         </button>
@@ -1008,7 +1086,11 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                                         setFleetFormData({ ...fleetFormData, action_type: 'handover' });
                                         setFleetImages([]);
                                     }}
-                                    className={`flex-1 py-2 text-xs font-black rounded-lg transition-all ${fleetFormData.action_type === 'handover' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}
+                                    className={`flex-1 py-2 text-xs font-black rounded-lg transition-all ${
+                                        fleetFormData.action_type === 'handover'
+                                            ? 'bg-white shadow-sm text-slate-900'
+                                            : 'text-slate-500'
+                                    }`}
                                 >
                                     📥 تسليم (خروج)
                                 </button>
@@ -1018,7 +1100,11 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                                         setFleetFormData({ ...fleetFormData, action_type: 'return' });
                                         setFleetImages([]);
                                     }}
-                                    className={`flex-1 py-2 text-xs font-black rounded-lg transition-all ${fleetFormData.action_type === 'return' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'}`}
+                                    className={`flex-1 py-2 text-xs font-black rounded-lg transition-all ${
+                                        fleetFormData.action_type === 'return'
+                                            ? 'bg-white shadow-sm text-slate-900'
+                                            : 'text-slate-500'
+                                    }`}
                                 >
                                     📤 إرجاع (دخول)
                                 </button>
@@ -1027,7 +1113,12 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">السيارة</label>
-                                    <select required value={fleetFormData.vehicle_name} onChange={(e) => setFleetFormData({ ...fleetFormData, vehicle_name: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300">
+                                    <select
+                                        required
+                                        value={fleetFormData.vehicle_name}
+                                        onChange={e => setFleetFormData({ ...fleetFormData, vehicle_name: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                    >
                                         <option value="Peugeot">Peugeot</option>
                                         <option value="Dacia">Dacia </option>
                                         <option value="Clio">Clio</option>
@@ -1036,26 +1127,65 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block text-[10px] font-black text-slate-500 uppercase mb-1"> الطرف المستلم للسيارة </label>
-                                    <input type="text" required value={fleetFormData.counterparty_name} onChange={(e) => setFleetFormData({ ...fleetFormData, counterparty_name: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="مثال: حمزة، يوسف..." />
+                                    <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">
+                                        الطرف المستلم للسيارة
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={fleetFormData.counterparty_name}
+                                        onChange={e => setFleetFormData({ ...fleetFormData, counterparty_name: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                        placeholder="مثال: حمزة، يوسف..."
+                                    />
                                 </div>
                                 <div>
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">التاريخ</label>
-                                    <input type="date" required value={fleetFormData.log_date} onChange={(e) => setFleetFormData({ ...fleetFormData, log_date: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" />
+                                    <input
+                                        type="date"
+                                        required
+                                        value={fleetFormData.log_date}
+                                        onChange={e => setFleetFormData({ ...fleetFormData, log_date: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                    />
                                 </div>
                                 <div>
                                     <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">الوقت</label>
-                                    <input type="time" required value={fleetFormData.log_time} onChange={(e) => setFleetFormData({ ...fleetFormData, log_time: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" />
+                                    <input
+                                        type="time"
+                                        required
+                                        value={fleetFormData.log_time}
+                                        onChange={e => setFleetFormData({ ...fleetFormData, log_time: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                    />
                                 </div>
                                 <div className="sm:col-span-2">
-                                    <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">الكيلومتراج (KM)</label>
-                                    <input type="number" required value={fleetFormData.km_reading} onChange={(e) => setFleetFormData({ ...fleetFormData, km_reading: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="0" />
+                                    <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">
+                                        الكيلومتراج (KM)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        required
+                                        value={fleetFormData.km_reading}
+                                        onChange={e => setFleetFormData({ ...fleetFormData, km_reading: e.target.value })}
+                                        className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                        placeholder="0"
+                                    />
                                 </div>
 
                                 {fleetFormData.action_type === 'return' && (
                                     <div className="sm:col-span-2">
-                                        <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">مصاريف الوقود (DH)</label>
-                                        <input type="number" required value={fleetFormData.fuel_expenses} onChange={(e) => setFleetFormData({ ...fleetFormData, fuel_expenses: e.target.value })} className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300" placeholder="0" />
+                                        <label className="block text-[10px] font-black text-slate-500 uppercase mb-1">
+                                            مصاريف الوقود (DH)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            required
+                                            value={fleetFormData.fuel_expenses}
+                                            onChange={e => setFleetFormData({ ...fleetFormData, fuel_expenses: e.target.value })}
+                                            className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-800 outline-none focus:border-slate-300"
+                                            placeholder="0"
+                                        />
                                     </div>
                                 )}
 
@@ -1067,10 +1197,10 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                                         type="file"
                                         multiple
                                         accept="image/*"
-                                        onChange={(e) => {
+                                        onChange={e => {
                                             if (e.target.files) {
                                                 const newFiles = Array.from(e.target.files);
-                                                setFleetImages((prev) => [...prev, ...newFiles]);
+                                                setFleetImages(prev => [...prev, ...newFiles]);
                                             }
                                         }}
                                         className="w-full bg-slate-50 border-2 border-slate-100 rounded-xl px-4 py-2 text-sm font-bold text-slate-800 outline-none focus:border-slate-300 file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-black file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300 cursor-pointer"
@@ -1084,7 +1214,11 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                                 </div>
                             </div>
 
-                            <button type="submit" disabled={loading} className="w-full bg-slate-900 text-white rounded-xl py-3.5 text-sm font-black mt-2 hover:bg-slate-800 transition-colors disabled:opacity-50">
+                            <button
+                                type="submit"
+                                disabled={loading}
+                                className="w-full bg-slate-900 text-white rounded-xl py-3.5 text-sm font-black mt-2 hover:bg-slate-800 transition-colors disabled:opacity-50"
+                            >
                                 {loading ? 'جاري الحفظ والرفع...' : '✅ تأكيد العملية'}
                             </button>
                         </form>
@@ -1092,7 +1226,15 @@ export default function PracticalTerminal({ instructorName, agenceId, agenceName
                 </div>
             )}
 
-            <style jsx>{`.no-scrollbar::-webkit-scrollbar { display: none; } .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }`}</style>
+            <style jsx>{`
+                .no-scrollbar::-webkit-scrollbar {
+                    display: none;
+                }
+                .no-scrollbar {
+                    -ms-overflow-style: none;
+                    scrollbar-width: none;
+                }
+            `}</style>
         </div>
     );
 }

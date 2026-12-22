@@ -15,13 +15,15 @@ interface LogisticsProps {
 export default function HamzaLogistics({ vehicleLog, setVehicleLog, saveVehicleLog, loading }: LogisticsProps) {
     const [savedStartKm, setSavedStartKm] = useState<number>(Number(vehicleLog.mileage_start) || 0);
     const [savedEndKm, setSavedEndKm] = useState<number>(Number(vehicleLog.mileage_end) || 0);
+    const [hasLoadedInitial, setHasLoadedInitial] = useState<boolean>(false);
 
     useEffect(() => {
         if (!loading) {
             setSavedStartKm(Number(vehicleLog.mileage_start) || 0);
             setSavedEndKm(Number(vehicleLog.mileage_end) || 0);
+            setHasLoadedInitial(true);
         }
-    }, [loading]);
+    }, [loading, vehicleLog.mileage_start, vehicleLog.mileage_end]);
 
     const handleWheel = (e: React.WheelEvent<HTMLInputElement>) => {
         (e.target as HTMLInputElement).blur();
@@ -40,6 +42,10 @@ export default function HamzaLogistics({ vehicleLog, setVehicleLog, saveVehicleL
     ];
 
     const reminders = useMemo(() => {
+        if (!hasLoadedInitial) {
+            return { showStartReminder: false, showEndReminder: false };
+        }
+
         const now = new Date();
         const day = now.getDay();
         const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -53,7 +59,7 @@ export default function HamzaLogistics({ vehicleLog, setVehicleLog, saveVehicleL
             ((day === 5 && currentMinutes >= 17 * 60) || day === 6 || day === 0);
 
         return { showStartReminder, showEndReminder };
-    }, [savedStartKm, savedEndKm]);
+    }, [hasLoadedInitial, savedStartKm, savedEndKm]);
 
     return (
         <motion.div
