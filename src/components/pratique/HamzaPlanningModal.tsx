@@ -21,6 +21,8 @@ interface ModalProps {
     hamzaAttendance?: AttendanceRecord[];
 }
 
+type StudentActivityStatus = 'active100' | 'active50' | 'absent';
+
 const BASE_LESSONS = 12;
 const ACTIVITY_START_DATE = '2026-12-01'; // 01/12/2026
 const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
@@ -37,23 +39,14 @@ const toLocalIsoDate = (raw?: unknown): string => {
     return `${y}-${m}-${d}`;
 };
 
-const getWeekRange = (baseDate = new Date()) => {
-    const d = new Date(baseDate);
+const getWeekKeyFromMs = (ms: number): string => {
+    const d = new Date(ms);
     d.setHours(0, 0, 0, 0);
     const day = d.getDay(); // 0 الأحد، 1 الاثنين ... 6 السبت
     const diffToMonday = day === 0 ? -6 : 1 - day;
     const monday = new Date(d);
     monday.setDate(d.getDate() + diffToMonday);
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    sunday.setHours(23, 59, 59, 999);
-    return { start: monday.getTime(), end: sunday.getTime() };
-};
-
-const isTimestampInCurrentWeek = (ms: number | null): boolean => {
-    if (!ms || Number.isNaN(ms)) return false;
-    const { start, end } = getWeekRange(new Date());
-    return ms >= start && ms <= end;
+    return `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
 };
 
 const getLessonRecordedDate = (record: Partial<AttendanceRecord>, lessonNum: number): string => {
@@ -63,7 +56,7 @@ const getLessonRecordedDate = (record: Partial<AttendanceRecord>, lessonNum: num
     return '';
 };
 
-const isStudentActiveByRule = (student: Student, record: Partial<AttendanceRecord>): boolean => {
+const getStudentActivityStatus = (student: Student, record: Partial<AttendanceRecord>): StudentActivityStatus => {
     const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
     const completedLessonNums: number[] = [];
 
@@ -74,36 +67,48 @@ const isStudentActiveByRule = (student: Student, record: Partial<AttendanceRecor
         completedLessonNums.push(Number(ex));
     }
 
-    if (completedLessonNums.length === 0) return false;
+    const monthTimestampsMs: number[] = [];
 
-    const recordedTimestampsMs: number[] = [];
     for (const num of completedLessonNums) {
         const rawDt = getLessonRecordedDate(record, num);
         if (!rawDt) continue;
         if (toLocalIsoDate(rawDt) < ACTIVITY_START_DATE) continue;
         const ms = new Date(rawDt).getTime();
-        if (!Number.isNaN(ms)) recordedTimestampsMs.push(ms);
-    }
-
-    if (recordedTimestampsMs.length > 0) {
-        const latestMs = Math.max(...recordedTimestampsMs);
-        const inCurrentWeek = recordedTimestampsMs.some(ms => isTimestampInCurrentWeek(ms));
-        if (inCurrentWeek) return true;
-
-        const nowMs = Date.now();
-        return nowMs - latestMs < TWO_WEEKS_MS;
-    }
-
-    const fallbackDt = (record as any).updated_at || (record as any).created_at || student.created_at || '';
-    if (fallbackDt && toLocalIsoDate(fallbackDt) >= ACTIVITY_START_DATE) {
-        const ms = new Date(fallbackDt).getTime();
         if (!Number.isNaN(ms)) {
-            if (isTimestampInCurrentWeek(ms)) return true;
-            return Date.now() - ms < TWO_WEEKS_MS;
+            monthTimestampsMs.push(ms);
         }
     }
 
-    return false;
+    if (monthTimestampsMs.length === 0 && completedLessonNums.length > 0) {
+        const fallbackDt = (record as any).updated_at || (record as any).created_at || student.created_at || '';
+        if (fallbackDt && toLocalIsoDate(fallbackDt) >= ACTIVITY_START_DATE) {
+            const ms = new Date(fallbackDt).getTime();
+            if (!Number.isNaN(ms)) {
+                monthTimestampsMs.push(ms);
+            }
+        }
+    }
+
+    if (monthTimestampsMs.length === 0) return 'absent';
+
+    const countByWeek = new Map<string, number>();
+    for (const ms of monthTimestampsMs) {
+        const wk = getWeekKeyFromMs(ms);
+        countByWeek.set(wk, (countByWeek.get(wk) || 0) + 1);
+    }
+
+    const maxLessonsInAnyWeek = Math.max(...Array.from(countByWeek.values()));
+    if (maxLessonsInAnyWeek >= 2) {
+        return 'active100';
+    }
+
+    const latestMs = Math.max(...monthTimestampsMs);
+    const nowMs = Date.now();
+    if (monthTimestampsMs.length === 1 || nowMs - latestMs <= TWO_WEEKS_MS) {
+        return 'active50';
+    }
+
+    return 'absent';
 };
 
 export default function HamzaPlanningModal({
@@ -184,7 +189,28 @@ export default function HamzaPlanningModal({
 
                             {activeStudents.map(s => {
                                 const record = hamzaAttendance.find(a => a.student_id === s.id) || {} as Partial<AttendanceRecord>;
-                                const isActive = isStudentActiveByRule(s, record);
+                                const status = getStudentActivityStatus(s, record);
+
+                                const cardStyleClass =
+                                    status === 'active100'
+                                        ? 'bg-emerald-100/90 border-2 border-emerald-500 text-emerald-950 hover:bg-emerald-600 hover:text-white'
+                                        : status === 'active50'
+                                            ? 'bg-amber-100/95 border-2 border-amber-500 text-amber-950 hover:bg-amber-500 hover:text-white'
+                                            : 'bg-rose-100/90 border-2 border-rose-500 text-rose-950 hover:bg-rose-600 hover:text-white';
+
+                                const statusBadgeClass =
+                                    status === 'active100'
+                                        ? 'bg-emerald-600 text-white border-emerald-700'
+                                        : status === 'active50'
+                                            ? 'bg-amber-500 text-slate-950 border-amber-600'
+                                            : 'bg-rose-600 text-white border-rose-700';
+
+                                const statusLabel =
+                                    status === 'active100'
+                                        ? '100%'
+                                        : status === 'active50'
+                                            ? '50%'
+                                            : 'غائب';
 
                                 return (
                                     <div key={s.id} className="relative group">
@@ -200,14 +226,13 @@ export default function HamzaPlanningModal({
                                                 addOrUpdateStudent(`${s.first_name} ${s.last_name}`);
                                                 handleClose();
                                             }}
-                                            className={`w-full min-h-[95px] p-4 border rounded-2xl font-black transition-all shadow-sm flex flex-col items-center justify-center gap-2 ${
-                                                isActive
-                                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-[#04b55f] hover:text-white'
-                                                    : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-500 hover:text-white'
-                                            }`}
+                                            className={`w-full min-h-[95px] p-4 rounded-2xl font-black transition-all shadow-sm flex flex-col items-center justify-center gap-2 ${cardStyleClass}`}
                                         >
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex items-center justify-center gap-2 flex-wrap">
                                                 <span className="text-[13px]">{s.first_name} {s.last_name}</span>
+                                                <span className={`text-[10px] px-2 py-0.5 rounded-full border font-black group-hover:bg-white group-hover:text-slate-900 transition-colors ${statusBadgeClass}`}>
+                                                    {statusLabel}
+                                                </span>
                                                 {/* 🆕 مسمار الجديد بناءً على تاريخ التسجيل الفعلي */}
                                                 {isNewStudent(s.registration_date) && (
                                                     <span className="bg-emerald-500 text-white text-[9px] px-2 py-0.5 rounded-full animate-pulse shadow-sm border border-white">
