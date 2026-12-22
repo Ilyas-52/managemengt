@@ -13,7 +13,8 @@ interface Props {
     notifications?: any[];
 }
 
-type ActivityFilterMode = 'all' | 'active' | 'inactive';
+type ActivityFilterMode = 'all' | 'active100' | 'active50' | 'absent';
+type StudentActivityStatus = 'active100' | 'active50' | 'absent';
 
 const ACTIVITY_START_DATE = '2026-12-01'; // 01/12/2026
 const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
@@ -50,23 +51,14 @@ const formatFullDateTime = (raw?: unknown): string => {
     });
 };
 
-const getWeekRange = (baseDate = new Date()) => {
-    const d = new Date(baseDate);
+const getWeekKeyFromMs = (ms: number): string => {
+    const d = new Date(ms);
     d.setHours(0, 0, 0, 0);
     const day = d.getDay(); // 0 الأحد، 1 الاثنين ... 6 السبت
     const diffToMonday = day === 0 ? -6 : 1 - day;
     const monday = new Date(d);
     monday.setDate(d.getDate() + diffToMonday);
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    sunday.setHours(23, 59, 59, 999);
-    return { start: monday.getTime(), end: sunday.getTime() };
-};
-
-const isTimestampInCurrentWeek = (ms: number | null): boolean => {
-    if (!ms || Number.isNaN(ms)) return false;
-    const { start, end } = getWeekRange(new Date());
-    return ms >= start && ms <= end;
+    return `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
 };
 
 const parseLessonNumFromMessage = (msg: string): number | null => {
@@ -177,16 +169,19 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
     }, [attendanceNotifications, students]);
 
     const getLessonRecordedDate = (student: Student, record: Partial<AttendanceRecord>, lessonNum: number): string => {
+        if (lessonNum <= baseLessons && record[`s${lessonNum}`]) {
+            const val = record[`s${lessonNum}`];
+            if (typeof val === 'string' && val !== 'true') {
+                return val;
+            }
+        }
+
         const byId = lessonDateByStudentAndNum.get(`${String(student.id)}|${lessonNum}`);
         if (byId) return byId;
 
         const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
         const byName = fullName ? lessonDateByStudentAndNum.get(`${fullName}|${lessonNum}`) : '';
         if (byName) return byName;
-
-        if (lessonNum <= baseLessons && typeof record[`s${lessonNum}`] === 'string' && record[`s${lessonNum}`] !== 'true') {
-            return String(record[`s${lessonNum}`]);
-        }
 
         return '';
     };
@@ -202,7 +197,7 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         );
     };
 
-    const isStudentActiveByRule = (student: Student, record: Partial<AttendanceRecord>): boolean => {
+    const getStudentActivityStatus = (student: Student, record: Partial<AttendanceRecord>): StudentActivityStatus => {
         const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
         const completedLessonNums: number[] = [];
 
@@ -213,42 +208,52 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
             completedLessonNums.push(Number(ex));
         }
 
-        if (completedLessonNums.length === 0) return false;
+        const monthTimestampsMs: number[] = [];
 
-        const recordedTimestampsMs: number[] = [];
         for (const num of completedLessonNums) {
             const rawDt = getLessonRecordedDate(student, record, num);
             if (!rawDt) continue;
             if (toLocalIsoDate(rawDt) < ACTIVITY_START_DATE) continue;
             const ms = new Date(rawDt).getTime();
-            if (!Number.isNaN(ms)) recordedTimestampsMs.push(ms);
+            if (!Number.isNaN(ms)) {
+                monthTimestampsMs.push(ms);
+            }
         }
 
-        if (recordedTimestampsMs.length > 0) {
-            const latestMs = Math.max(...recordedTimestampsMs);
-            const inCurrentWeek = recordedTimestampsMs.some(ms => isTimestampInCurrentWeek(ms));
-            if (inCurrentWeek) return true;
+        if (monthTimestampsMs.length === 0) {
+            const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+            const studentNotifMs = attendanceNotifications
+                .filter(n => {
+                    const msgName = extractStudentNameFromMessage(String(n.message || ''));
+                    return (fullName && msgName === fullName) || (n.student_id && String(n.student_id) === String(student.id));
+                })
+                .map(n => new Date(n.created_at).getTime())
+                .filter(ms => !Number.isNaN(ms) && toLocalIsoDate(new Date(ms).toISOString()) >= ACTIVITY_START_DATE);
 
-            const nowMs = Date.now();
-            return nowMs - latestMs < TWO_WEEKS_MS;
+            monthTimestampsMs.push(...studentNotifMs);
         }
 
-        const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
-        const studentNotifMs = attendanceNotifications
-            .filter(n => {
-                const msgName = extractStudentNameFromMessage(String(n.message || ''));
-                return (fullName && msgName === fullName) || (n.student_id && String(n.student_id) === String(student.id));
-            })
-            .map(n => new Date(n.created_at).getTime())
-            .filter(ms => !Number.isNaN(ms));
+        if (monthTimestampsMs.length === 0) return 'absent';
 
-        if (studentNotifMs.length > 0) {
-            const latestNotifMs = Math.max(...studentNotifMs);
-            if (studentNotifMs.some(ms => isTimestampInCurrentWeek(ms))) return true;
-            return Date.now() - latestNotifMs < TWO_WEEKS_MS;
+        // نحسب شحال من حصة تقيدات فكل أسبوع داخل هاد الشهر
+        const countByWeek = new Map<string, number>();
+        for (const ms of monthTimestampsMs) {
+            const wk = getWeekKeyFromMs(ms);
+            countByWeek.set(wk, (countByWeek.get(wk) || 0) + 1);
         }
 
-        return false;
+        const maxLessonsInAnyWeek = Math.max(...Array.from(countByWeek.values()));
+        if (maxLessonsInAnyWeek >= 2) {
+            return 'active100';
+        }
+
+        const latestMs = Math.max(...monthTimestampsMs);
+        const nowMs = Date.now();
+        if (monthTimestampsMs.length === 1 || nowMs - latestMs <= TWO_WEEKS_MS) {
+            return 'active50';
+        }
+
+        return 'absent';
     };
 
     const activeStudents = useMemo(() => {
@@ -260,25 +265,33 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         });
     }, [students, removedTableStudentIds]);
 
-    const weeklyActiveStudents = useMemo(() => {
-        return activeStudents.filter(student => {
+    const statusByStudentId = useMemo(() => {
+        const map = new Map<string, StudentActivityStatus>();
+        activeStudents.forEach(student => {
             const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
-            return isStudentActiveByRule(student, record);
+            map.set(String(student.id), getStudentActivityStatus(student, record));
         });
+        return map;
     }, [activeStudents, hamzaAttendance, lessonDateByStudentAndNum, attendanceNotifications]);
 
-    const weeklyInactiveStudents = useMemo(() => {
-        return activeStudents.filter(student => {
-            const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
-            return !isStudentActiveByRule(student, record);
-        });
-    }, [activeStudents, hamzaAttendance, lessonDateByStudentAndNum, attendanceNotifications]);
+    const active100Students = useMemo(() => {
+        return activeStudents.filter(st => statusByStudentId.get(String(st.id)) === 'active100');
+    }, [activeStudents, statusByStudentId]);
+
+    const active50Students = useMemo(() => {
+        return activeStudents.filter(st => statusByStudentId.get(String(st.id)) === 'active50');
+    }, [activeStudents, statusByStudentId]);
+
+    const absentStudents = useMemo(() => {
+        return activeStudents.filter(st => statusByStudentId.get(String(st.id)) === 'absent');
+    }, [activeStudents, statusByStudentId]);
 
     const displayedStudents = useMemo(() => {
-        if (activityFilter === 'active') return weeklyActiveStudents;
-        if (activityFilter === 'inactive') return weeklyInactiveStudents;
+        if (activityFilter === 'active100') return active100Students;
+        if (activityFilter === 'active50') return active50Students;
+        if (activityFilter === 'absent') return absentStudents;
         return activeStudents;
-    }, [activityFilter, activeStudents, weeklyActiveStudents, weeklyInactiveStudents]);
+    }, [activityFilter, activeStudents, active100Students, active50Students, absentStudents]);
 
     const tableStudents = displayedStudents;
 
@@ -304,18 +317,21 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
     const handleCycleToggle = () => {
         setActivityFilter(prev => {
-            if (prev === 'all') return 'active';
-            if (prev === 'active') return 'inactive';
+            if (prev === 'all') return 'active100';
+            if (prev === 'active100') return 'active50';
+            if (prev === 'active50') return 'absent';
             return 'all';
         });
     };
 
     const currentModeLabel =
-        activityFilter === 'active'
-            ? 'تلاميذ نشيطين'
-            : activityFilter === 'inactive'
-                ? 'تلاميذ غير نشيطين'
-                : 'الكل';
+        activityFilter === 'active100'
+            ? 'نشيطين 100%'
+            : activityFilter === 'active50'
+                ? '50%'
+                : activityFilter === 'absent'
+                    ? 'غائبين'
+                    : 'الكل';
 
     const handlePrint = () => {
         const maxLessonOverall = Math.max(baseLessons, ...hamzaAttendance.map(a =>
@@ -365,11 +381,13 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
         }).join('');
 
         const subtitleLabel =
-            activityFilter === 'active'
-                ? 'تلاميذ نشيطين — حصة واحدة على الأقل في الأسبوع'
-                : activityFilter === 'inactive'
-                    ? 'تلاميذ غير نشيطين — بدون حصة في الأسبوع'
-                    : 'نظام الحصص النشيطة فقط';
+            activityFilter === 'active100'
+                ? 'نشيطين 100% — حصتان أو أكثر في الأسبوع'
+                : activityFilter === 'active50'
+                    ? '50% — حصة واحدة في الأسبوع أو أسبوعين'
+                    : activityFilter === 'absent'
+                        ? 'غائبين — بدون حصة'
+                        : 'نظام الحصص النشيطة فقط';
 
         const htmlContent = `
     <html>
@@ -430,59 +448,76 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                 <h2 className="text-lg font-black text-[#04b55f] flex items-center gap-2 uppercase">
                     <Activity size={20} /> تتبع الحصص العام
                 </h2>
-                <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+                <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto flex-wrap justify-end">
                     <button
                         type="button"
                         onClick={handleCycleToggle}
                         className={`w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-4 rounded-[22px] text-xs font-black shadow-xl transition-all active:scale-95 border-2 cursor-pointer ${
-                            activityFilter === 'active'
+                            activityFilter === 'active100'
                                 ? 'bg-[#04b55f] text-white border-slate-900'
-                                : activityFilter === 'inactive'
-                                    ? 'bg-rose-600 text-white border-slate-900'
-                                    : 'bg-white text-slate-900 border-slate-900 hover:bg-emerald-50'
+                                : activityFilter === 'active50'
+                                    ? 'bg-amber-400 text-slate-950 border-slate-900'
+                                    : activityFilter === 'absent'
+                                        ? 'bg-rose-600 text-white border-slate-900'
+                                        : 'bg-white text-slate-900 border-slate-900 hover:bg-emerald-50'
                         }`}
                     >
-                        {activityFilter === 'active' ? (
+                        {activityFilter === 'active100' ? (
                             <Flame size={17} />
-                        ) : activityFilter === 'inactive' ? (
+                        ) : activityFilter === 'active50' ? (
+                            <Activity size={17} />
+                        ) : activityFilter === 'absent' ? (
                             <UserX size={17} />
                         ) : (
                             <Users size={17} />
                         )}
                         <span>{currentModeLabel}</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] ${
-                            activityFilter === 'active'
+                            activityFilter === 'active100'
                                 ? 'bg-white text-[#04b55f]'
-                                : activityFilter === 'inactive'
-                                    ? 'bg-white text-rose-600'
-                                    : 'bg-emerald-50 text-[#04b55f]'
+                                : activityFilter === 'active50'
+                                    ? 'bg-slate-900 text-amber-300'
+                                    : activityFilter === 'absent'
+                                        ? 'bg-white text-rose-600'
+                                        : 'bg-emerald-50 text-[#04b55f]'
                         }`}>
                             {displayedStudents.length}
                         </span>
                     </button>
 
-                    <div className="flex items-center bg-white border-2 border-slate-900 rounded-[22px] p-1 shadow-sm w-full sm:w-auto justify-center">
+                    <div className="flex items-center bg-white border-2 border-slate-900 rounded-[22px] p-1 shadow-sm w-full sm:w-auto justify-center flex-wrap">
                         <button
                             type="button"
-                            onClick={() => setActivityFilter('active')}
+                            onClick={() => setActivityFilter('active100')}
                             className={`px-3.5 py-2.5 rounded-[16px] text-[11px] font-black transition-all cursor-pointer border-none ${
-                                activityFilter === 'active'
+                                activityFilter === 'active100'
                                     ? 'bg-[#04b55f] text-white'
-                                    : 'bg-transparent text-slate-700 hover:bg-slate-100'
+                                    : 'bg-transparent text-slate-700 hover:bg-emerald-50'
                             }`}
                         >
-                            نشيطين ({weeklyActiveStudents.length})
+                            نشيطين 100% ({active100Students.length})
                         </button>
                         <button
                             type="button"
-                            onClick={() => setActivityFilter('inactive')}
+                            onClick={() => setActivityFilter('active50')}
                             className={`px-3.5 py-2.5 rounded-[16px] text-[11px] font-black transition-all cursor-pointer border-none ${
-                                activityFilter === 'inactive'
-                                    ? 'bg-rose-600 text-white'
-                                    : 'bg-transparent text-slate-700 hover:bg-slate-100'
+                                activityFilter === 'active50'
+                                    ? 'bg-amber-400 text-slate-950'
+                                    : 'bg-transparent text-slate-700 hover:bg-amber-50'
                             }`}
                         >
-                            غير نشيطين ({weeklyInactiveStudents.length})
+                            50% ({active50Students.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActivityFilter('absent')}
+                            className={`px-3.5 py-2.5 rounded-[16px] text-[11px] font-black transition-all cursor-pointer border-none ${
+                                activityFilter === 'absent'
+                                    ? 'bg-rose-600 text-white'
+                                    : 'bg-transparent text-slate-700 hover:bg-rose-50'
+                            }`}
+                        >
+                            غائبين ({absentStudents.length})
                         </button>
                         <button
                             type="button"
@@ -547,10 +582,25 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                     const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                     const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
                     const extraFallback = getExtraFallbackDate(student, record);
+                    const stStatus = statusByStudentId.get(String(student.id)) || 'absent';
 
                     let totalDone = 0;
                     Array.from({ length: 12 }).forEach((_, i) => { if (!!record[`s${i + 1}`]) totalDone++; });
                     totalDone += extras.length;
+
+                    const statusBadgeClass =
+                        stStatus === 'active100'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
+                            : stStatus === 'active50'
+                                ? 'bg-amber-100 text-amber-900 border border-amber-400'
+                                : 'bg-rose-50 text-rose-700 border border-rose-300';
+
+                    const statusText =
+                        stStatus === 'active100'
+                            ? `100% • ${totalDone} حصة`
+                            : stStatus === 'active50'
+                                ? `50% • ${totalDone} حصة`
+                                : `غائب • ${totalDone} حصة`;
 
                     return (
                         <div key={student.id} className="bg-white border-2 border-slate-900 rounded-[30px] p-5 shadow-sm">
@@ -560,8 +610,8 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                                     <span className="font-black text-slate-900 text-base">{fullName}</span>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                    <div className="bg-emerald-50 text-emerald-600 px-3 py-1 rounded-full text-[10px] font-black">
-                                        {totalDone} حصة منجزة
+                                    <div className={`${statusBadgeClass} px-3 py-1 rounded-full text-[10px] font-black`}>
+                                        {statusText}
                                     </div>
                                     <button
                                         type="button"
@@ -633,13 +683,41 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
                                 const record = hamzaAttendance.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                                 const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
                                 const extraFallback = getExtraFallbackDate(student, record);
+                                const stStatus = statusByStudentId.get(String(student.id)) || 'absent';
 
                                 const maxL = Math.max(baseLessons, ...hamzaAttendance.map(a => Array.isArray(a.extra_lessons) ? Math.max(0, ...a.extra_lessons) : 0));
                                 let totalDone = 0;
 
+                                const rowHighlightClass =
+                                    stStatus === 'active100'
+                                        ? 'hover:bg-emerald-50/40'
+                                        : stStatus === 'active50'
+                                            ? 'bg-amber-50/30 hover:bg-amber-50/60'
+                                            : 'hover:bg-rose-50/20';
+
+                                const statusPill =
+                                    stStatus === 'active100' ? (
+                                        <span className="px-2 py-0.5 rounded-full text-[9px] bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                            100%
+                                        </span>
+                                    ) : stStatus === 'active50' ? (
+                                        <span className="px-2 py-0.5 rounded-full text-[9px] bg-amber-200 text-amber-950 border border-amber-400">
+                                            50%
+                                        </span>
+                                    ) : (
+                                        <span className="px-2 py-0.5 rounded-full text-[9px] bg-rose-100 text-rose-800 border border-rose-300">
+                                            غائب
+                                        </span>
+                                    );
+
                                 return (
-                                    <tr key={student.id} className="hover:bg-emerald-50/30 group transition-all">
-                                        <td className="py-5 px-6 text-sm font-black text-slate-900 italic sticky right-0 bg-white z-20 group-hover:bg-emerald-50/30 border-l-2 border-slate-100">{fullName}</td>
+                                    <tr key={student.id} className={`${rowHighlightClass} group transition-all`}>
+                                        <td className="py-5 px-6 text-sm font-black text-slate-900 italic sticky right-0 bg-white z-20 group-hover:bg-emerald-50/30 border-l-2 border-slate-100">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span>{fullName}</span>
+                                                {statusPill}
+                                            </div>
+                                        </td>
                                         {Array.from({ length: maxL }).map((_, i) => {
                                             const num = i + 1;
                                             let isDone = false;
