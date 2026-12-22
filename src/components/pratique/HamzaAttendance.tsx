@@ -3,18 +3,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, PlusCircle, Clock, FileText, CalendarRange, X, Printer } from 'lucide-react';
-import { Student, AttendanceRecord, ExamResult } from '@/types/dashboard';
+import { supabase } from '@/lib/supabase';
+import { Student, AttendanceRecord, ExamResult, Agency } from '@/types/dashboard';
 
 interface Props {
     students: Student[];
     attendanceData: AttendanceRecord[];
     toggleLesson: (studentId: string, name: string, lessonNum: number, currentStatus: boolean) => Promise<void>;
     examResults?: ExamResult[];
+    selectedAgency?: Agency | null;
+    instructorName?: string;
+    notifications?: any[];
 }
 
 type LessonDatesMap = Record<string, Record<number, string>>; // { [studentId]: { [lessonNum]: 'YYYY-MM-DD' } }
 
 const LESSON_DATES_STORAGE_KEY = 'hamza_attendance_lesson_dates_v2';
+const ACTIVITY_START_DATE = '2026-12-01'; // 01/12/2026
 
 const getTodayIso = () => {
     const now = new Date();
@@ -31,13 +36,26 @@ const toIsoDateInput = (date: Date) => {
     return `${y}-${m}-${d}`;
 };
 
+const toLocalIsoDate = (raw?: unknown): string => {
+    if (!raw) return '';
+    const str = String(raw).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const parsed = new Date(str);
+    if (Number.isNaN(parsed.getTime())) return str.split('T')[0];
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
 const formatDisplayDate = (isoDate?: string) => {
     if (!isoDate) return '—';
-    const parts = String(isoDate).split('T')[0].split('-');
+    const clean = toLocalIsoDate(isoDate);
+    const parts = clean.split('-');
     if (parts.length === 3) {
         return `${parts[2]}/${parts[1]}/${parts[0]}`;
     }
-    return isoDate;
+    return clean;
 };
 
 const getWeekRangeFromDate = (isoDateStr: string): { startIso: string; endIso: string } => {
@@ -60,15 +78,37 @@ const getWeekRangeFromDate = (isoDateStr: string): { startIso: string; endIso: s
 
 const getMonthKeyFromIso = (isoDate?: string): string => {
     if (!isoDate) return '';
-    const clean = String(isoDate).split('T')[0];
+    const clean = toLocalIsoDate(isoDate);
     return clean.slice(0, 7);
 };
 
-export default function HamzaAttendance({ students, attendanceData, toggleLesson, examResults = [] }: Props) {
+const parseLessonNumFromMessage = (msg: string): number | null => {
+    const match = msg.match(/الحصة\s*(?:رقم\s*)?(\d+)/i);
+    if (!match) return null;
+    const num = Number(match[1]);
+    return Number.isFinite(num) && num > 0 ? num : null;
+};
+
+const extractStudentNameFromMessage = (msg: string): string => {
+    const match = msg.match(/للمرشح\s*:\s*(.+)$/i);
+    if (!match) return '';
+    return match[1].replace(/\s+/g, ' ').trim().toLowerCase();
+};
+
+export default function HamzaAttendance({
+    students,
+    attendanceData,
+    toggleLesson,
+    examResults = [],
+    selectedAgency,
+    instructorName,
+    notifications: propNotifications,
+}: Props) {
     const baseLessons = 12;
 
     const [mounted, setMounted] = useState(false);
     const [lessonDates, setLessonDates] = useState<LessonDatesMap>({});
+    const [fetchedNotifications, setFetchedNotifications] = useState<any[]>([]);
     const [isWeeklyModalOpen, setIsWeeklyModalOpen] = useState(false);
     const [isMonthlyModalOpen, setIsMonthlyModalOpen] = useState(false);
     const [printMode, setPrintMode] = useState<'weekly' | 'monthly'>('weekly');
@@ -107,6 +147,117 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
             console.error('Error saving lesson dates:', err);
         }
     }, [lessonDates]);
+
+    useEffect(() => {
+        if (Array.isArray(propNotifications) && propNotifications.length > 0) {
+            setFetchedNotifications(propNotifications);
+            return;
+        }
+
+        let cancelled = false;
+        const loadAttendanceNotifications = async () => {
+            try {
+                let query = supabase
+                    .from('notifications')
+                    .select('*')
+                    .gte('created_at', `${ACTIVITY_START_DATE}T00:00:00.000Z`)
+                    .order('created_at', { ascending: false });
+
+                if (selectedAgency?.id) {
+                    query = query.eq('agence_id', selectedAgency.id);
+                }
+                if (instructorName) {
+                    query = query.eq('staff_name', instructorName);
+                }
+
+                const { data, error } = await query;
+                if (error) {
+                    console.error('Notifications fetch error:', error.message);
+                    return;
+                }
+                if (!cancelled && Array.isArray(data)) {
+                    setFetchedNotifications(data);
+                }
+            } catch (err) {
+                console.error('Notifications fetch failed:', err);
+            }
+        };
+
+        loadAttendanceNotifications();
+        return () => {
+            cancelled = true;
+        };
+    }, [propNotifications, selectedAgency?.id, instructorName]);
+
+    const notifDatesByStudentAndNum = useMemo(() => {
+        const map = new Map<string, string>();
+        const source = Array.isArray(propNotifications) && propNotifications.length > 0
+            ? propNotifications
+            : fetchedNotifications;
+
+        const filtered = (source || []).filter((notif: any) => {
+            if (!notif?.created_at) return false;
+            const isoDate = toLocalIsoDate(notif.created_at);
+            if (!isoDate || isoDate < ACTIVITY_START_DATE) return false;
+            const msg = String(notif.message || '');
+            return notif.type === 'ATTENDANCE_MARK' || notif.category === 'attendance' || msg.includes('سجل الحصة');
+        });
+
+        const sorted = [...filtered].sort(
+            (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+
+        for (const notif of sorted) {
+            const msg = String(notif.message || '');
+            const lessonNum = parseLessonNumFromMessage(msg);
+            if (!lessonNum) continue;
+
+            const isoDate = toLocalIsoDate(notif.created_at);
+            if (!isoDate) continue;
+
+            const msgStudentName = extractStudentNameFromMessage(msg);
+            const matchedStudent = students.find((st) => {
+                const fullName = `${st.first_name || ''} ${st.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+                if (msgStudentName && fullName === msgStudentName) return true;
+                if (notif.student_id && String(notif.student_id) === String(st.id)) return true;
+                return false;
+            });
+
+            if (matchedStudent) {
+                const key = `${String(matchedStudent.id)}|${lessonNum}`;
+                if (!map.has(key)) map.set(key, isoDate);
+            }
+            if (msgStudentName) {
+                const nameKey = `name:${msgStudentName}|${lessonNum}`;
+                if (!map.has(nameKey)) map.set(nameKey, isoDate);
+            }
+        }
+
+        return map;
+    }, [propNotifications, fetchedNotifications, students]);
+
+    const getEffectiveLessonDate = (
+        student: Student,
+        record: Partial<AttendanceRecord>,
+        lessonNum: number
+    ): string => {
+        const sid = String(student.id);
+        const manualIso = lessonDates[sid]?.[lessonNum];
+        if (manualIso) return toLocalIsoDate(manualIso);
+
+        const byId = notifDatesByStudentAndNum.get(`${sid}|${lessonNum}`);
+        if (byId) return byId;
+
+        const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+        const byName = fullName ? notifDatesByStudentAndNum.get(`name:${fullName}|${lessonNum}`) : '';
+        if (byName) return byName;
+
+        if (lessonNum <= baseLessons && typeof record[`s${lessonNum}`] === 'string' && record[`s${lessonNum}`] !== 'true') {
+            return toLocalIsoDate(record[`s${lessonNum}`]);
+        }
+
+        return '';
+    };
 
     const handleToggleLessonWithDate = async (
         studentId: string,
@@ -168,9 +319,6 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
 
     // ✅ استبعاد التلميذ اللي عندو نجاح نظري + نجاح تطبيقي (جوج نجاحات) من صفحات التطبيقي فقط
     const activeStudents = useMemo(() => {
-        const studentName = `${students[0]?.first_name || ''} ${students[0]?.last_name || ''}`.trim();
-        void studentName;
-
         return students.filter((student) => {
             const fullName = `${student.first_name} ${student.last_name}`.trim().toLowerCase();
             const res = examResults.find(
@@ -202,12 +350,13 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
         return Math.max(baseLessons, maxExtra);
     }, [attendanceData]);
 
-    // 📌 بيانات التقرير الأسبوعي: كاع التلامذ اللي تكوشات ليهم حصة بتاريخ مسجل داخل الأسبوع المختار
+    // 📌 بيانات التقرير الأسبوعي: كاع التلامذ اللي عندهم حصة بتاريخ داخل الأسبوع المختار + مجموع الأسبوع والمجموع الكلي
     const weeklyReportRows = useMemo(() => {
         const rows: Array<{
             studentId: string;
             studentName: string;
             lessons: Array<{ lessonNum: number; dateIso: string }>;
+            totalAll: number;
         }> = [];
 
         for (const student of activeStudents) {
@@ -221,13 +370,15 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                 ])
             ).sort((a, b) => a - b);
 
-            const studentDates = lessonDates[sid] || {};
             const matchedLessons: Array<{ lessonNum: number; dateIso: string }> = [];
+            let totalAll = 0;
 
             for (const num of allLessonNums) {
                 const isDone = num <= baseLessons ? Boolean(record[`s${num}`]) : extras.includes(num);
                 if (!isDone) continue;
-                const dateIso = studentDates[num] || '';
+                totalAll++;
+
+                const dateIso = getEffectiveLessonDate(student, record, num);
                 if (dateIso && dateIso >= weekStart && dateIso <= weekEnd) {
                     matchedLessons.push({ lessonNum: num, dateIso });
                 }
@@ -238,15 +389,21 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                     studentId: sid,
                     studentName: `${student.first_name || ''} ${student.last_name || ''}`.trim(),
                     lessons: matchedLessons,
+                    totalAll,
                 });
             }
         }
 
         return rows;
-    }, [activeStudents, attendanceData, lessonDates, weekStart, weekEnd]);
+    }, [activeStudents, attendanceData, lessonDates, notifDatesByStudentAndNum, weekStart, weekEnd]);
 
     const weeklyTotalLessons = useMemo(
         () => weeklyReportRows.reduce((sum, r) => sum + r.lessons.length, 0),
+        [weeklyReportRows]
+    );
+
+    const weeklyTotalAllStudents = useMemo(
+        () => weeklyReportRows.reduce((sum, r) => sum + r.totalAll, 0),
         [weeklyReportRows]
     );
 
@@ -265,13 +422,12 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
             ])
         ).sort((a, b) => a - b);
 
-        const studentDates = lessonDates[sid] || {};
         const matchedLessons: Array<{ lessonNum: number; dateIso: string }> = [];
 
         for (const num of allLessonNums) {
             const isDone = num <= baseLessons ? Boolean(record[`s${num}`]) : extras.includes(num);
             if (!isDone) continue;
-            const dateIso = studentDates[num] || '';
+            const dateIso = getEffectiveLessonDate(student, record, num);
             if (dateIso && getMonthKeyFromIso(dateIso) === selectedMonth) {
                 matchedLessons.push({ lessonNum: num, dateIso });
             }
@@ -283,7 +439,7 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
             lessons: matchedLessons,
             total: matchedLessons.length,
         };
-    }, [activeStudents, attendanceData, lessonDates, selectedMonthlyStudentId, selectedMonth]);
+    }, [activeStudents, attendanceData, lessonDates, notifDatesByStudentAndNum, selectedMonthlyStudentId, selectedMonth]);
 
     const handleTriggerPrint = (mode: 'weekly' | 'monthly') => {
         setPrintMode(mode);
@@ -333,7 +489,6 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                     const record = attendanceData.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                     const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
                     const lastExtraLesson = extras.length > 0 ? Math.max(...extras) : baseLessons;
-                    const studentDates = lessonDates[String(student.id)] || {};
 
                     return (
                         <div key={student.id} className="bg-white border-2 border-slate-100 rounded-[30px] p-6 shadow-sm">
@@ -354,7 +509,8 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                 {Array.from({ length: baseLessons }).map((_, i) => {
                                     const lessonNum = i + 1;
                                     const isDone = !!record[`s${lessonNum}`];
-                                    const dateLabel = isDone && studentDates[lessonNum] ? formatDisplayDate(studentDates[lessonNum]) : '';
+                                    const effectiveIso = isDone ? getEffectiveLessonDate(student, record, lessonNum) : '';
+                                    const dateLabel = effectiveIso ? formatDisplayDate(effectiveIso) : '';
                                     return (
                                         <button
                                             key={i}
@@ -365,13 +521,14 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                             <span className="text-[9px] font-black mb-0.5">ح{lessonNum}</span>
                                             <CheckCircle2 size={16} strokeWidth={isDone ? 3 : 2} />
                                             {dateLabel && (
-                                                <span className="text-[8px] font-bold mt-0.5 opacity-90">{dateLabel}</span>
+                                                <span className="text-[8px] font-bold mt-0.5 opacity-90">{dateLabel.slice(0, 5)}</span>
                                             )}
                                         </button>
                                     );
                                 })}
                                 {extras.sort((a: number, b: number) => a - b).map((num: number) => {
-                                    const dateLabel = studentDates[num] ? formatDisplayDate(studentDates[num]) : '';
+                                    const effectiveIso = getEffectiveLessonDate(student, record, num);
+                                    const dateLabel = effectiveIso ? formatDisplayDate(effectiveIso) : '';
                                     return (
                                         <button
                                             key={num}
@@ -382,7 +539,7 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                             <span className="text-[9px] font-black mb-0.5">ح{num}</span>
                                             <CheckCircle2 size={16} strokeWidth={3} />
                                             {dateLabel && (
-                                                <span className="text-[8px] font-bold mt-0.5 opacity-90">{dateLabel}</span>
+                                                <span className="text-[8px] font-bold mt-0.5 opacity-90">{dateLabel.slice(0, 5)}</span>
                                             )}
                                         </button>
                                     );
@@ -421,7 +578,6 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                 const record = attendanceData.find(a => a.student_id === student.id) || {} as Partial<AttendanceRecord>;
                                 const extras = Array.isArray(record.extra_lessons) ? record.extra_lessons : [];
                                 const lastExtraLesson = extras.length > 0 ? Math.max(...extras) : baseLessons;
-                                const studentDates = lessonDates[String(student.id)] || {};
 
                                 return (
                                     <tr key={student.id} className="hover:bg-slate-50/50 transition-colors group">
@@ -439,7 +595,8 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                         {Array.from({ length: baseLessons }).map((_, i) => {
                                             const lessonNum = i + 1;
                                             const isDone = !!record[`s${lessonNum}`];
-                                            const dateLabel = isDone && studentDates[lessonNum] ? formatDisplayDate(studentDates[lessonNum]) : '';
+                                            const effectiveIso = isDone ? getEffectiveLessonDate(student, record, lessonNum) : '';
+                                            const dateLabel = effectiveIso ? formatDisplayDate(effectiveIso) : '';
                                             return (
                                                 <td key={i} className="p-2 text-center border-b border-slate-50">
                                                     <button
@@ -457,7 +614,8 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                             );
                                         })}
                                         {extras.sort((a: number, b: number) => a - b).map((num: number) => {
-                                            const dateLabel = studentDates[num] ? formatDisplayDate(studentDates[num]) : '';
+                                            const effectiveIso = getEffectiveLessonDate(student, record, num);
+                                            const dateLabel = effectiveIso ? formatDisplayDate(effectiveIso) : '';
                                             return (
                                                 <td key={num} className="p-2 text-center border-b border-slate-50">
                                                     <button
@@ -537,7 +695,8 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                     <tr>
                                         <th className="p-3 border-b border-slate-200">المترشح</th>
                                         <th className="p-3 border-b border-slate-200">الحصة وتاريخها</th>
-                                        <th className="p-3 border-b border-slate-200 text-center">المجموع</th>
+                                        <th className="p-3 border-b border-slate-200 text-center">مجموع الأسبوع</th>
+                                        <th className="p-3 border-b border-slate-200 text-center">المجموع الكلي</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -562,11 +721,14 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                                 <td className="p-3 text-center font-black text-slate-900">
                                                     {row.lessons.length}
                                                 </td>
+                                                <td className="p-3 text-center font-black text-emerald-700">
+                                                    {row.totalAll}
+                                                </td>
                                             </tr>
                                         ))
                                     ) : (
                                         <tr>
-                                            <td colSpan={3} className="p-6 text-center text-slate-400 font-bold">
+                                            <td colSpan={4} className="p-6 text-center text-slate-400 font-bold">
                                                 لا توجد حصص بتاريخ مسجل في هذا الأسبوع
                                             </td>
                                         </tr>
@@ -577,7 +739,7 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
 
                         <div className="mt-4 flex items-center justify-between pt-3 border-t border-slate-100">
                             <span className="text-xs font-black text-slate-700">
-                                المجموع الأسبوعي: {weeklyTotalLessons}
+                                مجموع الأسبوع: {weeklyTotalLessons} • المجموع الكلي: {weeklyTotalAllStudents}
                             </span>
 
                             <button
@@ -739,7 +901,8 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                         <tr>
                                             <th className="border border-black p-2">المترشح</th>
                                             <th className="border border-black p-2">الحصة والتاريخ</th>
-                                            <th className="border border-black p-2 text-center">المجموع</th>
+                                            <th className="border border-black p-2 text-center">مجموع الأسبوع</th>
+                                            <th className="border border-black p-2 text-center">المجموع الكلي</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -751,17 +914,20 @@ export default function HamzaAttendance({ students, attendanceData, toggleLesson
                                                         {row.lessons.map((l) => `ح${l.lessonNum} (${formatDisplayDate(l.dateIso)})`).join(' ، ')}
                                                     </td>
                                                     <td className="border border-black p-2 text-center">{row.lessons.length}</td>
+                                                    <td className="border border-black p-2 text-center">{row.totalAll}</td>
                                                 </tr>
                                             ))
                                         ) : (
                                             <tr>
-                                                <td colSpan={3} className="border border-black p-3 text-center">لا توجد حصص</td>
+                                                <td colSpan={4} className="border border-black p-3 text-center">لا توجد حصص</td>
                                             </tr>
                                         )}
                                     </tbody>
                                 </table>
 
-                                <p className="text-xs font-bold">المجموع: {weeklyTotalLessons}</p>
+                                <p className="text-xs font-bold">
+                                    مجموع الأسبوع: {weeklyTotalLessons} — المجموع الكلي: {weeklyTotalAllStudents}
+                                </p>
                             </div>
                         )}
                     </div>
