@@ -11,6 +11,7 @@ interface Props {
     selectedAgency?: Agency | null;
     instructorName?: string;
     notifications?: any[];
+    examResults?: any[];
 }
 
 type ActivityFilterMode = 'all' | 'active100' | 'active50' | 'absent';
@@ -18,6 +19,15 @@ type StudentActivityStatus = 'active100' | 'active50' | 'absent';
 
 const ACTIVITY_START_DATE = '2026-12-01'; // 01/12/2026
 const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
+
+const isArchivedStudentRecord = (student: Student): boolean => {
+    const statusNorm = String(student.status || '').trim().toLowerCase();
+    return (
+        statusNorm === 'archived' ||
+        (student as any).is_archived === true ||
+        (student as any).archived === true
+    );
+};
 
 const toLocalIsoDate = (raw?: unknown): string => {
     if (!raw) return '';
@@ -54,7 +64,7 @@ const formatFullDateTime = (raw?: unknown): string => {
 const getWeekKeyFromMs = (ms: number): string => {
     const d = new Date(ms);
     d.setHours(0, 0, 0, 0);
-    const day = d.getDay(); // 0 الأحد، 1 الاثنين ... 6 السبت
+    const day = d.getDay();
     const diffToMonday = day === 0 ? -6 : 1 - day;
     const monday = new Date(d);
     monday.setDate(d.getDate() + diffToMonday);
@@ -73,13 +83,43 @@ const extractStudentNameFromMessage = (msg: string): string => {
     if (!match) return '';
     return match[1].replace(/\s+/g, ' ').trim().toLowerCase();
 };
+const isAutoHiddenPermisBInSuivi = (student: Student, results: any[] = []): boolean => {
+    const sType = String((student as any).license_type || 'B').trim().toUpperCase();
+    if (sType !== 'B') return false;
 
-export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency, instructorName, notifications: propNotifications }: Props) {
+    const fullName = `${student.first_name || ''} ${student.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+    const matched = (results || []).find((r: any) => {
+        const sameId = student.id && r?.student_id && String(r.student_id) === String(student.id);
+        const rName = String(r?.student_name || r?.studentName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        return sameId || (fullName && rName === fullName);
+    });
+
+    if (!matched) return false;
+
+    const passedDate = String(matched.success_date || matched.updated_at || '').slice(0, 10);
+    const theoryPassed = matched.theory_result === 'admis' || matched.theory_result_2 === 'admis';
+    const practicalPassed = matched.practical_result === 'admis' || matched.practical_result_2 === 'admis';
+
+    return Boolean(
+        theoryPassed &&
+        practicalPassed &&
+        passedDate &&
+        passedDate >= '2026-01-01' &&
+        passedDate <= '2026-12-14'
+    );
+};
+
+export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency, instructorName, notifications: propNotifications, examResults = [], }: Props) {
     const baseLessons = 12;
     const [activityFilter, setActivityFilter] = useState<ActivityFilterMode>('all');
     const [removedTableStudentIds, setRemovedTableStudentIds] = useState<string[]>([]);
     const [showRemovedTray, setShowRemovedTray] = useState(false);
     const [fetchedNotifications, setFetchedNotifications] = useState<any[]>([]);
+
+    useEffect(() => {
+        const existingIds = new Set((students || []).map(s => String(s.id)));
+        setRemovedTableStudentIds(prev => prev.filter(id => existingIds.has(id)));
+    }, [students]);
 
     useEffect(() => {
         if (Array.isArray(propNotifications) && propNotifications.length > 0) {
@@ -235,7 +275,6 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
         if (monthTimestampsMs.length === 0) return 'absent';
 
-        // نحسب شحال من حصة تقيدات فكل أسبوع داخل هاد الشهر
         const countByWeek = new Map<string, number>();
         for (const ms of monthTimestampsMs) {
             const wk = getWeekKeyFromMs(ms);
@@ -257,13 +296,13 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
     };
 
     const activeStudents = useMemo(() => {
-        return students.filter(student => {
-            const isArchivedStatus = student.status === 'archived';
-            const isArchivedBool = (student as any).is_archived === true || (student as any).archived === true;
-            const isRemovedFromView = removedTableStudentIds.includes(String(student.id));
-            return !isArchivedStatus && !isArchivedBool && !isRemovedFromView;
-        });
-    }, [students, removedTableStudentIds]);
+    return students.filter(student => {
+        if (isArchivedStudentRecord(student)) return false;
+        if (isAutoHiddenPermisBInSuivi(student, examResults)) return false;
+        const isRemovedFromView = removedTableStudentIds.includes(String(student.id));
+        return !isRemovedFromView;
+    });
+}, [students, examResults, removedTableStudentIds]);
 
     const statusByStudentId = useMemo(() => {
         const map = new Map<string, StudentActivityStatus>();
@@ -297,9 +336,8 @@ export default function ManagerSuivi({ students, hamzaAttendance, selectedAgency
 
     const removedTableStudents = useMemo(() => {
         return students.filter(student => {
-            const isArchivedStatus = student.status === 'archived';
-            const isArchivedBool = (student as any).is_archived === true || (student as any).archived === true;
-            return !isArchivedStatus && !isArchivedBool && removedTableStudentIds.includes(String(student.id));
+            if (isArchivedStudentRecord(student)) return false;
+            return removedTableStudentIds.includes(String(student.id));
         });
     }, [students, removedTableStudentIds]);
 

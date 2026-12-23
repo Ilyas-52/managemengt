@@ -22,6 +22,9 @@ interface Props {
 const AVAILABLE_YEARS = [2026, 2027] as const;
 type SelectedYear = (typeof AVAILABLE_YEARS)[number];
 
+const ARCHIVE_RANGE_START = '2026-01-01';
+const ARCHIVE_RANGE_END = '2026-12-14';
+
 const normalizePersonName = (val?: string | null): string => {
     return String(val || '')
         .toLowerCase()
@@ -116,6 +119,33 @@ const getCandidateOutcome = (
     return { label: 'قيد المتابعة', status: 'pending' };
 };
 
+const isPermisBAutoArchived = (s: Student, resultsList: any[]): boolean => {
+    const anyS = s as any;
+    const sType = String(s.license_type || anyS.licenseType || 'B').trim().toUpperCase();
+    if (sType !== 'B') return false;
+
+    const outcome = getCandidateOutcome(s, resultsList);
+    if (outcome.status !== 'passed') return false;
+
+    const notesData = parseNotesExamData(s.notes || anyS.pratique_note);
+    const sNorm = normalizePersonName(`${s.first_name || ''} ${s.last_name || ''}`);
+    const matchedRes = (resultsList || []).find((r: any) => {
+        const sameId = s.id && r?.student_id && String(r.student_id) === String(s.id);
+        const rNorm = normalizePersonName(r?.student_name || r?.studentName);
+        return sameId || (sNorm && rNorm === sNorm);
+    }) as any;
+
+    const passedDate = toIsoDateOnly(
+        matchedRes?.success_date ||
+        notesData?.practical_date ||
+        notesData?.theory_date ||
+        s.exam_date
+    );
+
+    if (!passedDate) return false;
+    return passedDate >= ARCHIVE_RANGE_START && passedDate <= ARCHIVE_RANGE_END;
+};
+
 export default function ManagerFinance({
     filteredStudents,
     examResults: propExamResults,
@@ -205,11 +235,15 @@ export default function ManagerFinance({
         );
     }, [yearStudents]);
 
-    // قائمة الأرشيف لصنف B حسب السنة وتاريخ التسجيل (من -> إلى)
+    // قائمة الأرشيف لصنف B حسب السنة وتاريخ التسجيل (من -> إلى) + الأرشفة التلقائية (2026-01-01 .. 2026-12-14)
     const archiveCategoryBList = useMemo(() => {
         return yearStudents.filter((s) => {
-            const sType = String(s.license_type || s.licenseType || 'B').trim().toUpperCase();
-            if (s.status !== 'archived' || sType !== 'B') return false;
+            const anyS = s as any;
+            const sType = String(s.license_type || anyS.licenseType || 'B').trim().toUpperCase();
+            if (sType !== 'B') return false;
+
+            const isArchived = s.status === 'archived' || isPermisBAutoArchived(s, effectiveExamResults);
+            if (!isArchived) return false;
 
             const regDate = toIsoDateOnly(s.registration_date || s.created_at);
             if (archiveDateFrom && (!regDate || regDate < archiveDateFrom)) {
@@ -220,7 +254,7 @@ export default function ManagerFinance({
             }
             return true;
         });
-    }, [yearStudents, archiveDateFrom, archiveDateTo]);
+    }, [yearStudents, effectiveExamResults, archiveDateFrom, archiveDateTo]);
 
     const deleteStudentsFromDatabase = async (ids: string[]) => {
         const cleanIds = Array.from(new Set(ids.map((id) => String(id)).filter(Boolean)));
@@ -314,7 +348,8 @@ export default function ManagerFinance({
     };
 
     const getDoctorName = (s: Student) => {
-        const isB = !s.license_type || s.license_type === 'B' || s.licenseType === 'B';
+        const anyS = s as any;
+        const isB = !s.license_type || s.license_type === 'B' || anyS.licenseType === 'B';
         if (!isB) return null;
         for (let n = 1; n <= 6; n++) {
             const val = s[`t${n}_medical_paid`];
@@ -350,7 +385,8 @@ export default function ManagerFinance({
         if (!printWindow) return;
 
         const matchingStudents = yearStudents.filter(s => {
-            const isB = !s.license_type || s.license_type === 'B' || s.licenseType === 'B';
+            const anyS = s as any;
+            const isB = !s.license_type || s.license_type === 'B' || anyS.licenseType === 'B';
             if (!isB) return false;
             return matchDoctor(s.t1_medical_paid, doctorName) ||
                 matchDoctor(s.t2_medical_paid, doctorName) ||
@@ -576,7 +612,9 @@ export default function ManagerFinance({
         printWindow.document.close();
     };
 
-    const activeStudentsOnly = yearStudents.filter(s => s.status !== 'archived');
+    const activeStudentsOnly = yearStudents.filter(
+        (s) => s.status !== 'archived' && !isPermisBAutoArchived(s, effectiveExamResults)
+    );
 
     return (
         <div className="px-2 lg:px-8 space-y-8 font-black italic uppercase tracking-tighter" dir="rtl">
@@ -848,7 +886,7 @@ export default function ManagerFinance({
                                     <p className="text-base text-slate-900 font-black leading-none mb-1">{s.first_name} {s.last_name}</p>
                                     {hasExam ? (
                                         <p className="text-[10px] text-blue-600 font-black flex items-center gap-1 mt-1">
-                                            <Timer size={11} strokeWidth={3} /> موعد الامتحان: {new Date(s.exam_date).toLocaleDateString('fr-FR')}
+                                            <Timer size={11} strokeWidth={3} /> موعد الامتحان: {new Date(s.exam_date!).toLocaleDateString('fr-FR')}
                                         </p>
                                     ) : (
                                         <p className="text-[8px] text-slate-300 italic">-- لم يحدد موعد الامتحان --</p>
@@ -1127,7 +1165,8 @@ export default function ManagerFinance({
                         <div className="space-y-3">
                             {['د. إكرام', 'د. نبيل', 'د. جمعة'].map(doc => {
                                 const count = yearStudents.filter(s => {
-                                    const isB = !s.license_type || s.license_type === 'B' || s.licenseType === 'B';
+                                    const anyS = s as any;
+                                    const isB = !s.license_type || s.license_type === 'B' || anyS.licenseType === 'B';
                                     if (!isB) return false;
                                     return s.t1_medical_paid === doc ||
                                         s.t2_medical_paid === doc ||
