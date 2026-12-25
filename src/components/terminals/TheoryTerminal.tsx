@@ -28,7 +28,7 @@ import CandidateCardPrint from '@/components/theorie/CandidateCardPrint';
 import RegisterBookPrint from '@/components/theorie/RegisterBookPrint';
 import EndTrainingCertPrint from '@/components/theorie/EndTrainingCertPrint';
 import TrainingRegisterPrint from '@/components/theorie/TrainingRegisterPrint';
-
+import { TheoryStats } from '../theorie';
 interface Student {
   id: string;
   first_name: string;
@@ -1711,6 +1711,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
               </div>
             </div>
           </div>
+          
         )}
       </main>
 
