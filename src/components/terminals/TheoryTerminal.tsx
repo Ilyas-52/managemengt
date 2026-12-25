@@ -1552,6 +1552,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         {activePanel === 'registration' && (
           <>
             <div className="max-w-6xl mx-auto mb-10 px-4">
+              <TheoryStats students={students as any} selectedMonth={selectedDate} />
               <div className="text-center mb-8 flex flex-wrap justify-center items-center gap-3">
                 <span className="bg-emerald-100 text-emerald-800 px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest">
                   وكالة: {agenceName} | المسئول: {instructorName}
