@@ -78,7 +78,6 @@ interface Student {
   candidate_card?: Record<string, any> | null;
   phone?: string | null;
   address?: string | null;
-  status?: string | null;
 }
 
 interface TheoryTerminalProps {
@@ -96,9 +95,6 @@ export interface HeavyExamData {
   practical_result_2: 'admis' | 'echoue' | '';
 }
 
-const ARCHIVE_RANGE_START = '2026-01-01';
-const ARCHIVE_RANGE_END = '2026-12-14';
-
 const getTodayIsoDate = () => new Date().toISOString().split('T')[0];
 
 const cleanDateIso = (raw?: string | null): string => {
@@ -109,12 +105,6 @@ const cleanDateIso = (raw?: string | null): string => {
   const parsed = new Date(str);
   if (Number.isNaN(parsed.getTime())) return '';
   return parsed.toISOString().split('T')[0];
-};
-
-const shouldAutoArchivePermisB = (licenseType: string | null | undefined, isAdmis: boolean, passedDate: string | null): boolean => {
-  const normalizedType = String(licenseType || 'B').trim().toUpperCase();
-  if (normalizedType !== 'B' || !isAdmis || !passedDate) return false;
-  return passedDate >= ARCHIVE_RANGE_START && passedDate <= ARCHIVE_RANGE_END;
 };
 
 export function parseHeavyExamData(student: any): HeavyExamData {
@@ -408,7 +398,8 @@ function StudentExamCard({
 
   const isTheory1Failed = theoryResult === 'echoue';
   const isTheory2Passed = theoryResult2 === 'admis';
-  const isEliminatedTheory = isTheory1Failed && theoryResult2 === 'echoue';
+  const isTheory2Failed = theoryResult2 === 'echoue';
+  const isEliminatedTheory = isTheory1Failed && isTheory2Failed;
 
   const isLocked = (field: string) => {
     if (savedFailures >= 2) return true;
@@ -583,8 +574,7 @@ function StudentExamCard({
                         راسب
                       </button>
                     </div>
-                  </div>
-
+                  </div> 
                   <div className={`space-y-3 ${(practicalResult !== 'echoue' || (isTheory1Failed && isTheory2Passed)) ? 'opacity-30' : ''}`}>
                     <span className="text-[10px] text-slate-400 font-black uppercase pr-2">الدورة 02</span>
                     <div className="flex gap-2">
@@ -738,7 +728,7 @@ function buildStudentUpdateDetails(
     changes.push(`تعديل تاريخ التسجيل إلى ${newRegDate}`);
   }
 
-  const oldStatus = existingStudent.status || 'active';
+  const oldStatus = (existingStudent as any).status || 'active';
   const newStatus = formData.status || 'active';
   if (oldStatus !== newStatus) {
     changes.push(newStatus === 'archived' ? 'نقل الملف إلى الأرشيف' : 'إعادة تفعيل الملف');
@@ -913,8 +903,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       console.error("❌ Error fetching data:", err);
     }
   };
-
-  useEffect(() => {
+   useEffect(() => {
     setStudents([]);
     setExamResults([]);
     fetchAgencies();
@@ -940,31 +929,6 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
     return () => { supabase.removeChannel(channel); };
   }, [agenceId, agenceName, isTazaghine]);
-const visibleStudents = useMemo(() => {
-  return students.filter((s) => {
-    if (String(s.status || '').trim().toLowerCase() === 'archived') return false;
-
-    const sType = String(s.license_type || 'B').trim().toUpperCase();
-    if (sType === 'B') {
-      const matched = examResults.find((r: any) => {
-        const sameId = s.id && r?.student_id && String(r.student_id) === String(s.id);
-        const rName = String(r?.student_name || r?.studentName || '').trim().toLowerCase();
-        const sName = `${s.first_name || ''} ${s.last_name || ''}`.trim().toLowerCase();
-        return sameId || (sName && rName === sName);
-      });
-      const passed = extractPassedInfoFromExamResult(matched, s);
-      if (passed.sessionPassed && passed.sessionPassedDate) {
-        if (
-          passed.sessionPassedDate >= ARCHIVE_RANGE_START &&
-          passed.sessionPassedDate <= ARCHIVE_RANGE_END
-        ) {
-          return false;
-        }
-      }
-    }
-    return true;
-  });
-}, [students, examResults]);
 
   const resetForm = () => {
     setSelectedStudentId(null);
@@ -1031,7 +995,7 @@ const visibleStudents = useMemo(() => {
         paidTimbreIn: s.paid_timbre_in || 0,
         paidMedicalIn: s.paid_medical_in || 0,
         notes: (s.notes || '').replace(/\[CONTRACT_DATA:.*?\]/g, '').trim(),
-        status: s.status || 'active',
+        status: (s as any).status || 'active',
         contractSigned: contractData.contractSigned,
         trainingCompleted: contractData.trainingCompleted,
 
@@ -1214,29 +1178,22 @@ const visibleStudents = useMemo(() => {
     const tableName = isHeavy ? 'truck_students' : 'students';
     const nextNotes = serializeHeavyExamData(target.notes, data);
 
+    const { error } = await supabase
+      .from(tableName)
+      .update({
+        notes: nextNotes,
+        exam_date: data.theory_date || target.exam_date || null,
+      })
+      .eq('id', studentId);
+
+    if (error) throw error;
+
     const isTheoryPassed = data.theory_result === 'admis' || data.theory_result_2 === 'admis';
     const isPracticalPassed = data.practical_result === 'admis' || data.practical_result_2 === 'admis';
     const isAdmis = isTheoryPassed && isPracticalPassed;
     const passedDate = isAdmis
       ? (cleanDateIso(data.practical_date) || cleanDateIso(data.theory_date) || getTodayIsoDate())
       : null;
-
-    const shouldArchive = shouldAutoArchivePermisB(target.license_type, isAdmis, passedDate);
-
-    const studentUpdatePayload: Record<string, any> = {
-      notes: nextNotes,
-      exam_date: data.theory_date || target.exam_date || null,
-    };
-    if (shouldArchive) {
-      studentUpdatePayload.status = 'archived';
-    }
-
-    const { error } = await supabase
-      .from(tableName)
-      .update(studentUpdatePayload)
-      .eq('id', studentId);
-
-    if (error) throw error;
 
     const fullName = `${target.first_name || ''} ${target.last_name || ''}`.replace(/\s+/g, ' ').trim();
     const existingResult = examResults.find((r: any) => {
@@ -1287,9 +1244,7 @@ const visibleStudents = useMemo(() => {
       const uploadedUrls = await uploadFleetImages(fleetImages);
       const mappedUrls = uploadedUrls.map((url) =>
         JSON.stringify({ type: fleetFormData.action_type, url })
-      );
-
-      if (fleetFormData.action_type === 'handover') {
+      ); if (fleetFormData.action_type === 'handover') {
         const { error: insertErr } = await supabase.from('fleet_operations').insert([
           {
             action_type: 'handover',
@@ -1381,7 +1336,7 @@ const visibleStudents = useMemo(() => {
   const filteredHeavyStudents = useMemo(() => {
     const currentAgencyNorm = String(agenceName || '').trim().toLowerCase();
 
-    return visibleStudents
+    return students
       .filter((s) => s.license_type && s.license_type !== 'B')
       .filter((s) => {
         if (isTazaghine && String(s.license_type || '').toUpperCase() === 'A') {
@@ -1403,13 +1358,13 @@ const visibleStudents = useMemo(() => {
         );
       })
       .sort((a, b) => new Date(a.exam_date!).getTime() - new Date(b.exam_date!).getTime());
-  }, [visibleStudents, examSearchTerm, agenceId, agenceName, isTazaghine]);
+  }, [students, examSearchTerm, agenceId, agenceName, isTazaghine]);
 
   const selectedMonthStudentsForPrint = useMemo(() => {
     const targetYear = selectedDate.getFullYear();
     const targetMonth = selectedDate.getMonth();
 
-    return [...visibleStudents]
+    return [...students]
       .filter((s) => {
         const firstExamDateStr = String(
           s.exam_date ||
@@ -1427,7 +1382,7 @@ const visibleStudents = useMemo(() => {
         const bDate = new Date(String(b.exam_date || (b as any).examDate || (b as any).exam1Date)).getTime();
         return aDate - bDate;
       });
-  }, [visibleStudents, selectedDate]);
+  }, [students, selectedDate]);
 
   const passedCandidatesFromResults = useMemo(() => {
     const targetYear = selectedDate.getFullYear();
@@ -1458,9 +1413,8 @@ const visibleStudents = useMemo(() => {
         : {};
 
       const declVal = resolveUnifiedDeclRef(student, card);
-      const webRefVal = resolveUnifiedWebRef(student, card);
-
-      list.push({
+      const webRefVal = resolveUnifiedWebRef(student, card); 
+       list.push({
         id: student.id,
         firstName: student.first_name || '',
         lastName: student.last_name || '',
@@ -1497,7 +1451,7 @@ const visibleStudents = useMemo(() => {
         paidTimbreIn: student.paid_timbre_in || 0,
         paidMedicalIn: student.paid_medical_in || 0,
         notes: student.notes || '',
-        status: student.status || 'active',
+        status: (student as any).status || 'active',
         birthDate: card.birthDate || (student as any).birth_date || '',
         birthPlace: card.birthPlace || (student as any).birth_place || '',
         cin: card.cin || (student as any).cin || '',
@@ -1534,7 +1488,7 @@ const visibleStudents = useMemo(() => {
     <div className="min-h-screen w-full bg-[#F4F7F5] flex flex-col font-black italic uppercase tracking-tighter" dir="rtl">
 
       <TheorieHeader
-        students={visibleStudents}
+        students={students}
         selectedStudentId={selectedStudentId}
         setSelectedStudentId={setSelectedStudentId}
         selectedDate={selectedDate}
@@ -1644,21 +1598,21 @@ const visibleStudents = useMemo(() => {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-4">
                 <div className="flex justify-center w-full">
                   <PdfButton
-                    students={visibleStudents}
+                    students={students}
                     agenceName={agenceName}
                     selectedDate={selectedDate}
                   />
                 </div>
                 <div className="flex justify-center w-full">
                   <MedicalTimbreButton
-                    students={visibleStudents}
+                    students={students}
                     agenceName={agenceName}
                     selectedDate={selectedDate}
                   />
                 </div>
                 <div className="flex justify-center w-full">
                   <ExamScheduleButton
-                    students={visibleStudents}
+                    students={students}
                     agenceName={agenceName}
                     selectedDate={selectedDate}
                   />
@@ -1687,7 +1641,7 @@ const visibleStudents = useMemo(() => {
                 }}
                 handleSubmit={handleSubmit}
                 loading={loading}
-                students={visibleStudents}
+                students={students}
                 setSelectedStudentId={setSelectedStudentId}
                 agenceName={agenceName}
               />
@@ -1698,7 +1652,7 @@ const visibleStudents = useMemo(() => {
         {activePanel === 'moto_a_reports' && (
           <div className="max-w-6xl mx-auto px-4">
             <MotoAReportsPanel
-              students={visibleStudents}
+              students={students}
               examResults={examResults}
               agenceName={agenceName}
               selectedDate={selectedDate}
@@ -1710,7 +1664,7 @@ const visibleStudents = useMemo(() => {
           <div className="max-w-6xl mx-auto px-4">
             <div className="bg-white/85 backdrop-blur-md border border-slate-200 rounded-[35px] p-6 shadow-xl text-center space-y-2">
               <HeavyWeeklyTranchesButton
-                students={visibleStudents}
+                students={students}
                 agenceName={agenceName}
                 selectedDate={selectedDate}
               />
@@ -1974,4 +1928,4 @@ const visibleStudents = useMemo(() => {
       </AnimatePresence>
     </div>
   );
-}
+} 

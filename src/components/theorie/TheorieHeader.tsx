@@ -1,5 +1,4 @@
-'use client';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { ChevronDown, UserPlus, Search, User, X, LogOut } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
@@ -8,7 +7,7 @@ interface Student {
     first_name: string;
     last_name: string;
     license_type?: string;
-    status?: string | null;
+    status?: string;
 }
 
 interface HeaderProps {
@@ -29,21 +28,17 @@ export default function TheorieHeader({
     const [searchTerm, setSearchTerm] = useState('');
     const [isSearchOpen, setIsSearchOpen] = useState(false);
 
-    const activeStudents = useMemo(() => {
-        return (students || []).filter(s => s.status !== 'archived');
-    }, [students]);
-
     const displayStudents = useMemo(() => {
         const query = searchTerm.toLowerCase().trim();
-        if (!query) return activeStudents;
+        if (!query) return students;
 
-        return activeStudents.filter(s => {
+        return students.filter(s => {
             const firstName = (s.first_name || '').toLowerCase();
             const lastName = (s.last_name || '').toLowerCase();
             const fullName = `${firstName} ${lastName}`;
             return firstName.includes(query) || lastName.includes(query) || fullName.includes(query);
         });
-    }, [activeStudents, searchTerm]);
+    }, [students, searchTerm]);
 
     const groupedStudents = useMemo(() => {
         const groups: { [key: string]: Student[] } = {
@@ -55,23 +50,18 @@ export default function TheorieHeader({
         };
 
         displayStudents.forEach(s => {
-            const type = String(s.license_type || 'B').trim().toUpperCase();
-            if (groups[type]) {
-                groups[type].push(s);
-            } else {
-                groups['B'].push(s);
+            if (s.status !== 'archived') {
+                const type = s.license_type || 'B';
+                if (groups[type]) {
+                    groups[type].push(s);
+                } else {
+                    groups['B'].push(s);
+                }
             }
         });
 
         return groups;
     }, [displayStudents]);
-    useEffect(() => {
-    if (!selectedStudentId) return;
-    const exists = activeStudents.some((s) => String(s.id) === String(selectedStudentId));
-    if (!exists) {
-        setSelectedStudentId(null);
-    }
-}, [activeStudents, selectedStudentId, setSelectedStudentId]);
 
     const handleLogout = async () => {
         try {
@@ -148,7 +138,7 @@ export default function TheorieHeader({
                                 <ChevronDown size={14} className="rotate-90" />
                             </button>
 
-                            {/* 🚀 القائمة المنبثقة للنتائج */}
+                            {/* 🚀 القائمة المنبثقة للنتائج (جديد) */}
                             {searchTerm && (
                                 <div className="absolute top-[calc(100%+10px)] left-0 right-0 bg-white border border-slate-100 rounded-[1.5rem] shadow-[0_10px_40px_rgba(0,0,0,0.1)] z-[300] overflow-hidden animate-in fade-in slide-in-from-top-2 duration-300">
                                     <div className="max-h-60 overflow-y-auto">
@@ -183,7 +173,7 @@ export default function TheorieHeader({
                         </div>
                     )}
 
-                    {/* الـ Select */}
+                    {/* الـ Select - نقصنا ليه العرض ف التلفون */}
                     <div className="relative flex-1 min-w-0">
                         <select
                             value={selectedStudentId || ''}
@@ -253,7 +243,7 @@ export default function TheorieHeader({
                     </div>
                 </div>
 
-                {/* 3️⃣ اليمين: Profile */}
+                {/* 3️⃣ اليمين: Profile (مخبي ف التلفون باش يخلي المساحة) */}
                 <div className="flex items-center shrink-0 gap-2">
                     <button
                         type="button"
@@ -273,4 +263,4 @@ export default function TheorieHeader({
             </div>
         </header>
     );
-}
+} 
