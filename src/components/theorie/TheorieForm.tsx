@@ -270,7 +270,8 @@ export default function TheorieForm({
                     )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {/* الترتيب المطلوب: الاسم الشخصي -> العائلي -> CIN -> تاريخ الازدياد -> مكان الازدياد -> العنوان (كل واحد وحده بالفرنسية) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div className="flex flex-col gap-1">
                         <label className="text-xs font-bold text-slate-500">الاسم الشخصي</label>
                         <input type="text" value={formData.firstName} onChange={handleInputChange('firstName')} className={`${inputBase} text-center`} />
@@ -279,6 +280,7 @@ export default function TheorieForm({
                         <label className="text-xs font-bold text-slate-500">Prénom (FR)</label>
                         <input type="text" value={formData.firstNameFr || ''} onChange={handleInputChange('firstNameFr')} className={`${inputBase} text-center`} dir="ltr" />
                     </div>
+
                     <div className="flex flex-col gap-1">
                         <label className="text-xs font-bold text-slate-500">الاسم العائلي</label>
                         <input type="text" value={formData.lastName} onChange={handleInputChange('lastName')} className={`${inputBase} text-center`} />
@@ -287,48 +289,83 @@ export default function TheorieForm({
                         <label className="text-xs font-bold text-slate-500">Nom (FR)</label>
                         <input type="text" value={formData.lastNameFr || ''} onChange={handleInputChange('lastNameFr')} className={`${inputBase} text-center`} dir="ltr" />
                     </div>
-                    <div className="flex flex-col gap-1">
-                        <label className="text-xs font-bold text-slate-500">صنف الرخصة</label>
-                        <select value={formData.licenseType || 'B'} onChange={handleInputChange('licenseType')} className={`${inputBase} text-center`}>
-                            <option value="B">Permis B</option>
-                            <option value="C">Permis C</option>
-                            <option value="D">Permis D</option>
-                            <option value="E">Permis E</option>
-                            <option value="A">Permis A</option>
-                            <option value="A1">Permis A1</option>
-                            <option value="F">Permis F</option>
-                        </select>
-                    </div>
-
-                    {(formData.licenseType && formData.licenseType !== 'B' && formData.licenseType !== 'A') && (
-                        <div className="flex flex-col gap-1">
-                            <label className="text-xs font-bold text-slate-500">مكان التدريب</label>
-                            <select value={formData.trainingLocation || 'lboubsi'} onChange={handleInputChange('trainingLocation')} className={`${inputBase} text-center`}>
-                                <option value="lboubsi">البوبسي</option>
-                                <option value="sa3lity">السعليتي</option>
-                            </select>
-                        </div>
-                    )}
 
                     <div className="flex flex-col gap-1">
-                        <label className="text-xs font-bold text-slate-500">تاريخ التسجيل</label>
-                        <DateField value={formData.registrationDate} onChange={setDateField('registrationDate')} className={`${inputBase} text-right`} />
+                        <label className="text-[11px] font-bold text-slate-500">CIN</label>
+                        <input type="text" value={formData.cin || ''} onChange={handleInputChange('cin')} className={`${inputBase} text-right uppercase`} />
                     </div>
                     <div className="flex flex-col gap-1">
-                        <label className="text-xs font-bold text-slate-500">تاريخ الامتحان الأول</label>
-                        <DateField value={formData.examDate} onChange={setDateField('examDate')} className={`${inputBase} text-right`} />
+                        <label className="text-[11px] font-bold text-slate-500">صلاحية CIN</label>
+                        <DateField value={formData.cinExpiry} onChange={setDateField('cinExpiry')} className={`${inputBase} text-right`} />
+                    </div>
+
+                    <div className="flex flex-col gap-1 sm:col-span-2">
+                        <label className="text-[11px] font-bold text-slate-500">تاريخ الازدياد</label>
+                        <DateField value={formData.birthDate} onChange={setDateField('birthDate')} className={`${inputBase} text-right`} />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                        <label className="text-[11px] font-bold text-slate-500">مكان الازدياد</label>
+                        <input type="text" value={formData.birthPlace || ''} onChange={handleInputChange('birthPlace')} className={`${inputBase} text-right`} />
                     </div>
                     <div className="flex flex-col gap-1">
-                        <label className="text-xs font-bold text-slate-500">تاريخ الامتحان الثاني</label>
-                        <DateField value={formData.exam2Date} onChange={setDateField('exam2Date')} className={`${inputBase} text-right`} />
+                        <label className="text-[11px] font-bold text-slate-500">Lieu de naissance (FR)</label>
+                        <input type="text" value={formData.birthPlaceFr || ''} onChange={handleInputChange('birthPlaceFr')} className={`${inputBase} text-left`} dir="ltr" />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                        <label className="text-[11px] font-bold text-slate-500">العنوان الحالي</label>
+                        <input type="text" value={formData.address || ''} onChange={handleInputChange('address')} className={`${inputBase} text-right`} />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                        <label className="text-[11px] font-bold text-slate-500">Adresse (FR)</label>
+                        <input type="text" value={formData.addressFr || ''} onChange={handleInputChange('addressFr')} className={`${inputBase} text-left`} dir="ltr" />
                     </div>
                 </div>
 
-                {/* معلومات المترشح */}
+                {/* باقي المعلومات والامتحانات */}
                 <div className="pt-4 border-t border-slate-100 space-y-3">
-                    <h3 className="text-xs font-black text-slate-600">معلومات المترشح</h3>
+                    <h3 className="text-xs font-black text-slate-600">معلومات الملف والامتحانات</h3>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <div className="flex flex-col gap-1">
+                            <label className="text-xs font-bold text-slate-500">صنف الرخصة</label>
+                            <select value={formData.licenseType || 'B'} onChange={handleInputChange('licenseType')} className={`${inputBase} text-center`}>
+                                <option value="B">Permis B</option>
+                                <option value="C">Permis C</option>
+                                <option value="D">Permis D</option>
+                                <option value="E">Permis E</option>
+                                <option value="A">Permis A</option>
+                                <option value="A1">Permis A1</option>
+                                <option value="F">Permis F</option>
+                            </select>
+                        </div>
+
+                        {(formData.licenseType && formData.licenseType !== 'B' && formData.licenseType !== 'A') && (
+                            <div className="flex flex-col gap-1">
+                                <label className="text-xs font-bold text-slate-500">مكان التدريب</label>
+                                <select value={formData.trainingLocation || 'lboubsi'} onChange={handleInputChange('trainingLocation')} className={`${inputBase} text-center`}>
+                                    <option value="lboubsi">البوبسي</option>
+                                    <option value="sa3lity">السعليتي</option>
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-1">
+                            <label className="text-xs font-bold text-slate-500">تاريخ التسجيل</label>
+                            <DateField value={formData.registrationDate} onChange={setDateField('registrationDate')} className={`${inputBase} text-right`} />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                            <label className="text-xs font-bold text-slate-500">تاريخ الامتحان الأول</label>
+                            <DateField value={formData.examDate} onChange={setDateField('examDate')} className={`${inputBase} text-right`} />
+                        </div>
+
+                        <div className="flex flex-col gap-1">
+                            <label className="text-xs font-bold text-slate-500">تاريخ الامتحان الثاني</label>
+                            <DateField value={formData.exam2Date} onChange={setDateField('exam2Date')} className={`${inputBase} text-right`} />
+                        </div>
+
                         <div className="flex flex-col gap-1">
                             <label className="text-[11px] font-bold text-slate-500">رقم التصريح بالشرف</label>
                             <input type="text" value={declarationValue} onChange={handleInputChange('declarationNumber')} className={`${inputBase} text-right`} />
@@ -342,41 +379,6 @@ export default function TheorieForm({
                         <div className="flex flex-col gap-1">
                             <label className="text-[11px] font-bold text-slate-500">رقم الهاتف</label>
                             <input type="text" value={formData.phone || ''} onChange={handleInputChange('phone')} className={`${inputBase} text-right`} style={{ direction: 'ltr' }} />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[11px] font-bold text-slate-500">تاريخ الازدياد</label>
-                            <DateField value={formData.birthDate} onChange={setDateField('birthDate')} className={`${inputBase} text-right`} />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[11px] font-bold text-slate-500">مكان الازدياد</label>
-                            <input type="text" value={formData.birthPlace || ''} onChange={handleInputChange('birthPlace')} className={`${inputBase} text-right`} />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[11px] font-bold text-slate-500">Lieu de naissance (FR)</label>
-                            <input type="text" value={formData.birthPlaceFr || ''} onChange={handleInputChange('birthPlaceFr')} className={`${inputBase} text-left`} dir="ltr" />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[11px] font-bold text-slate-500">CIN</label>
-                            <input type="text" value={formData.cin || ''} onChange={handleInputChange('cin')} className={`${inputBase} text-right uppercase`} />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[11px] font-bold text-slate-500">صلاحية CIN</label>
-                            <DateField value={formData.cinExpiry} onChange={setDateField('cinExpiry')} className={`${inputBase} text-right`} />
-                        </div>
-
-                        <div className="flex flex-col gap-1">
-                            <label className="text-[11px] font-bold text-slate-500">العنوان الحالي</label>
-                            <input type="text" value={formData.address || ''} onChange={handleInputChange('address')} className={`${inputBase} text-right`} />
-                        </div>
-
-                        <div className="flex flex-col gap-1 sm:col-span-2">
-                            <label className="text-[11px] font-bold text-slate-500">Adresse (FR)</label>
-                            <input type="text" value={formData.addressFr || ''} onChange={handleInputChange('addressFr')} className={`${inputBase} text-left`} dir="ltr" />
                         </div>
 
                         <div className="flex flex-col gap-1">

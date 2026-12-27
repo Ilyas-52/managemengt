@@ -57,7 +57,7 @@ const DottedField = ({
     onChange={(e) => onChange(e.target.value)}
     aria-label={ariaLabel}
     dir="ltr"
-    className={`bg-transparent outline-none border-b border-dotted border-black px-1 text-[10px] font-semibold text-black text-left ${className}`}
+    className={`bg-transparent outline-none border-b border-dotted border-black px-1 text-[10.5px] font-black text-black text-left ${className}`}
   />
 );
 
@@ -142,7 +142,7 @@ export default function ExamRequestPrint({
       pick(card, 'lastNameFr', 'last_name_fr');
     const arLast =
       pick(candidate, 'lastNameFr', 'last_name_fr') ||
-      pick(card, 'lastNameFr', 'last_name_fr') ||
+      pick(candidate, 'lastNameFr', 'last_name_fr') ||
       frLast;
 
     const frBirthPlace =
@@ -156,7 +156,7 @@ export default function ExamRequestPrint({
       pick(card, 'addressFr', 'address_fr');
     const arAddress =
       pick(candidate, 'addressFr', 'address_fr') ||
-      pick(card, 'addressFr', 'address_fr') ||
+      pick(candidate, 'addressFr', 'address_fr') ||
       frAddress;
 
     setFirstNameFr(frFirst);
@@ -204,10 +204,10 @@ export default function ExamRequestPrint({
   };
 
   const renderSheet = () => (
-    <div dir="ltr" className="exam-req-sheet bg-white text-black px-7 pt-5 pb-3">
+    <div dir="ltr" className="exam-req-sheet bg-white text-black px-7 pt-5 pb-3 font-bold">
       {/* Official Header: FR Left / Coat Center / AR Right */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-3 mb-3">
-        <div className="text-center text-[10px] leading-[1.35] font-semibold" dir="ltr">
+        <div className="text-center text-[10.5px] leading-[1.35] font-black" dir="ltr">
           <div>Royaume du Maroc</div>
           <div>Ministère du Transport et de la Logistique</div>
           <div>Agence Nationale de la Sécurité Routière</div>
@@ -222,7 +222,7 @@ export default function ExamRequestPrint({
           />
         </div>
 
-        <div className="text-center text-[10.5px] leading-[1.4] font-bold" dir="rtl">
+        <div className="text-center text-[11px] leading-[1.4] font-black" dir="rtl">
           <div>المملكة المغربية</div>
           <div>وزارة النقل واللوجستيك</div>
           <div>الوكالة الوطنية للسلامة الطرقية</div>
@@ -231,10 +231,10 @@ export default function ExamRequestPrint({
 
       {/* Main Title */}
       <div className="text-center mb-3.5 space-y-0.5">
-        <h1 className="text-[13px] font-black tracking-wide underline underline-offset-4">
+        <h1 className="text-[13.5px] font-black tracking-wide underline underline-offset-4">
           DEMANDE DE PASSAGE D&apos;EXAMEN DU PERMIS DE CONDUIRE
         </h1>
-        <div className="text-[12.5px] font-black" dir="rtl">
+        <div className="text-[13px] font-black" dir="rtl">
           طلب اجتياز امتحان رخصة السياقة
         </div>
       </div>
@@ -243,7 +243,7 @@ export default function ExamRequestPrint({
       <div className="grid grid-cols-[1fr_112px] gap-4 items-start mb-3.5">
         <div className="space-y-2 pt-0.5">
           <div className="flex items-baseline gap-2">
-            <span className="text-[10.5px] font-bold whitespace-nowrap">Référence :</span>
+            <span className="text-[10.5px] font-black whitespace-nowrap">Référence :</span>
             <DottedField
               value={reference}
               onChange={setReference}
@@ -253,7 +253,7 @@ export default function ExamRequestPrint({
           </div>
 
           <div className="flex items-baseline gap-2">
-            <span className="text-[10.5px] font-bold whitespace-nowrap">Centre de dépôt :</span>
+            <span className="text-[10.5px] font-black whitespace-nowrap">Centre de dépôt :</span>
             <DottedField
               value={depositCenter}
               onChange={setDepositCenter}
@@ -263,7 +263,7 @@ export default function ExamRequestPrint({
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-1">
-            <label className="border border-black px-2.5 py-1.5 flex items-start justify-between gap-2 cursor-pointer text-[9.5px]">
+            <label className="border border-black px-2.5 py-1.5 flex items-start justify-between gap-2 cursor-pointer text-[10px]">
               <span className="flex items-start gap-1.5">
                 <input
                   type="checkbox"
@@ -271,14 +271,14 @@ export default function ExamRequestPrint({
                   onChange={() => setRequestType(requestType === 'first' ? '' : 'first')}
                   className="mt-0.5 accent-black"
                 />
-                <span className="font-semibold leading-tight">Pour la première fois</span>
+                <span className="font-black leading-tight">Pour la première fois</span>
               </span>
-              <span className="font-bold whitespace-nowrap" dir="rtl">
+              <span className="font-black whitespace-nowrap" dir="rtl">
                 لأول مرة
               </span>
             </label>
 
-            <label className="border border-black px-2.5 py-1.5 flex items-start justify-between gap-2 cursor-pointer text-[9.5px]">
+            <label className="border border-black px-2.5 py-1.5 flex items-start justify-between gap-2 cursor-pointer text-[10px]">
               <span className="flex items-start gap-1.5">
                 <input
                   type="checkbox"
@@ -286,11 +286,11 @@ export default function ExamRequestPrint({
                   onChange={() => setRequestType(requestType === 'extension' ? '' : 'extension')}
                   className="mt-0.5 accent-black"
                 />
-                <span className="font-semibold leading-tight">
+                <span className="font-black leading-tight">
                   Pour l&apos;extension du permis de conduire
                 </span>
               </span>
-              <span className="font-bold whitespace-nowrap" dir="rtl">
+              <span className="font-black whitespace-nowrap" dir="rtl">
                 لتمديد رخصة السياقة
               </span>
             </label>
@@ -298,8 +298,8 @@ export default function ExamRequestPrint({
         </div>
 
         <div className="border border-black h-[118px] flex flex-col items-center justify-center text-center p-2">
-          <div className="text-[10.5px] font-bold">Photo</div>
-          <div className="text-[9px] text-neutral-700 mt-0.5">(3,5 x 4,5 cm)</div>
+          <div className="text-[10.5px] font-black">Photo</div>
+          <div className="text-[9px] font-bold text-black mt-0.5">(3,5 x 4,5 cm)</div>
         </div>
       </div>
 
@@ -310,7 +310,7 @@ export default function ExamRequestPrint({
           <span dir="rtl">معلومات حول صاحب الطلب</span>
         </div>
 
-        <div className="space-y-1.5 text-[10px]">
+        <div className="space-y-1.5 text-[10.5px]">
           {[
             {
               frLabel: 'Prénom',
@@ -361,15 +361,15 @@ export default function ExamRequestPrint({
               arLabel: 'القاطن(ة) بـ',
             },
           ].map((row) => (
-            <div key={row.frLabel} className="grid grid-cols-[86px_1fr_1fr_132px] items-baseline gap-2">
-              <span className="font-bold text-left whitespace-nowrap">{row.frLabel} :</span>
+            <div key={row.frLabel} className="grid grid-cols-[88px_1fr_1fr_134px] items-baseline gap-2">
+              <span className="font-black text-left whitespace-nowrap">{row.frLabel} :</span>
               <input
                 type="text"
                 dir="ltr"
                 value={row.frVal}
                 onChange={(e) => row.setFr(e.target.value)}
                 aria-label={row.frLabel}
-                className="bg-transparent outline-none border-b border-dotted border-black px-1 text-[10px] font-semibold text-black text-left w-full"
+                className="bg-transparent outline-none border-b border-dotted border-black px-1 text-[10.5px] font-black text-black text-left w-full"
               />
               <input
                 type="text"
@@ -377,9 +377,9 @@ export default function ExamRequestPrint({
                 value={row.arVal}
                 onChange={(e) => row.setAr(e.target.value)}
                 aria-label={row.arLabel}
-                className="bg-transparent outline-none border-b border-dotted border-black px-1 text-[10px] font-semibold text-black text-right w-full"
+                className="bg-transparent outline-none border-b border-dotted border-black px-1 text-[10.5px] font-black text-black text-right w-full"
               />
-              <span className="font-bold text-right whitespace-nowrap" dir="rtl">
+              <span className="font-black text-right whitespace-nowrap" dir="rtl">
                 {row.arLabel} :
               </span>
             </div>
@@ -396,7 +396,7 @@ export default function ExamRequestPrint({
 
         <div className="flex items-center justify-between gap-3 mb-2 text-[10.5px]">
           <div className="flex items-baseline gap-2 flex-1">
-            <span className="font-bold whitespace-nowrap">Permis de conduire N° :</span>
+            <span className="font-black whitespace-nowrap">Permis de conduire N° :</span>
             <DottedField
               value={permitNumber}
               onChange={setPermitNumber}
@@ -404,20 +404,20 @@ export default function ExamRequestPrint({
               className="flex-1"
             />
           </div>
-          <span className="font-bold whitespace-nowrap" dir="rtl">
+          <span className="font-black whitespace-nowrap" dir="rtl">
             رخصة السياقة عدد :
           </span>
         </div>
 
-        <table className="w-full border-collapse border border-black text-[9.5px]">
+        <table className="w-full border-collapse border border-black text-[10px]">
           <thead>
             <tr>
-              <th className="border border-black px-2 py-1 text-center font-bold w-[22%]">
+              <th className="border border-black px-2 py-1 text-center font-black w-[22%]">
                 <div>Catégorie</div>
                 <div dir="rtl">الصنف</div>
               </th>
               {CATEGORIES.map((cat) => (
-                <th key={cat} className="border border-black px-1 py-1 text-center font-bold">
+                <th key={cat} className="border border-black px-1 py-1 text-center font-black">
                   <label className="inline-flex flex-col items-center gap-0.5 cursor-pointer">
                     <input
                       type="checkbox"
@@ -433,9 +433,9 @@ export default function ExamRequestPrint({
           </thead>
           <tbody>
             <tr>
-              <td className="border border-black px-2 py-1 font-semibold">
+              <td className="border border-black px-2 py-1 font-black">
                 <div>Lieu de délivrance</div>
-                <div className="text-[8.5px]" dir="rtl">
+                <div className="text-[9px]" dir="rtl">
                   مكان التسليم
                 </div>
               </td>
@@ -447,15 +447,15 @@ export default function ExamRequestPrint({
                     onChange={(e) => setCatPlaces((p) => ({ ...p, [cat]: e.target.value }))}
                     aria-label={`Lieu ${cat}`}
                     dir="ltr"
-                    className="w-full bg-transparent outline-none text-center text-[9px]"
+                    className="w-full bg-transparent outline-none text-center text-[9.5px] font-black"
                   />
                 </td>
               ))}
             </tr>
             <tr>
-              <td className="border border-black px-2 py-1 font-semibold">
+              <td className="border border-black px-2 py-1 font-black">
                 <div>Date de délivrance</div>
-                <div className="text-[8.5px]" dir="rtl">
+                <div className="text-[9px]" dir="rtl">
                   تاريخ التسليم
                 </div>
               </td>
@@ -467,7 +467,7 @@ export default function ExamRequestPrint({
                     onChange={(e) => setCatDates((d) => ({ ...d, [cat]: e.target.value }))}
                     aria-label={`Date ${cat}`}
                     dir="ltr"
-                    className="w-full bg-transparent outline-none text-center text-[9px]"
+                    className="w-full bg-transparent outline-none text-center text-[9.5px] font-black"
                   />
                 </td>
               ))}
@@ -478,7 +478,7 @@ export default function ExamRequestPrint({
 
       {/* Signature */}
       <div className="mb-3.5">
-        <div className="flex items-center justify-between text-[10.5px] font-bold mb-1">
+        <div className="flex items-center justify-between text-[10.5px] font-black mb-1">
           <span>Signature du demandeur :</span>
           <span dir="rtl">توقيع صاحب الطلب :</span>
         </div>
@@ -489,27 +489,27 @@ export default function ExamRequestPrint({
 
       {/* Stamps / Taxes Box */}
       <div className="border border-black mb-3">
-        <div className="border-b border-black px-2.5 py-1 flex items-center justify-between text-[9.5px] font-bold">
+        <div className="border-b border-black px-2.5 py-1 flex items-center justify-between text-[10px] font-black">
           <span>Cadre réservé au paiement des droits de timbres et taxes</span>
           <span dir="rtl">إطار خاص بأداء واجبات التنبر والرسوم</span>
         </div>
-        <div className="h-[88px]" />
+        <div className="h-[84px]" />
       </div>
 
-      {/* Footer */}
-      <div className="mt-3 border-t border-black pt-2.5 flex items-center justify-between gap-3 text-neutral-800">
+      {/* Footer with enlarged NARSA logo */}
+      <div className="mt-3 border-t border-black pt-2.5 flex items-center justify-between gap-3 text-black">
         <img
           src="/images/narsa-logo.png"
           alt="NARSA"
           onError={hideBrokenImg}
-          className="h-14 w-auto object-contain shrink-0"
+          className="narsa-logo h-20 w-auto object-contain shrink-0"
         />
-        <div className="text-center leading-snug text-[9.5px] font-medium">
+        <div className="text-center leading-snug text-[10px] font-black">
           <div>Avenue Al Araâr, Hay Riad - Rabat</div>
           <div>Tél. : +(212) 5 37 71 22 80 / 01 · Fax : +(212) 5 37 71 69 53 / 71 20 13</div>
           <div>contact@narsa.gov.ma · www.narsa.ma</div>
         </div>
-        <div className="w-14" />
+        <div className="w-20" />
       </div>
     </div>
   );
@@ -560,6 +560,10 @@ export default function ExamRequestPrint({
 
       <style jsx global>{`
         .exam-req-print-portal { display: none; }
+        .exam-req-sheet,
+        .exam-req-print-portal {
+          font-family: "Cairo", "Tajawal", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
         @media print {
           @page { size: A4 portrait; margin: 5mm; }
           html, body {
@@ -583,6 +587,10 @@ export default function ExamRequestPrint({
           .exam-req-print-portal img {
             display: block !important;
             max-width: 100% !important;
+          }
+          .exam-req-sheet .narsa-logo,
+          .exam-req-print-portal .narsa-logo {
+            height: 92px !important;
           }
         }
       `}</style>

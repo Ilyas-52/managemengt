@@ -475,7 +475,7 @@ export function TheoryDashboardView({
                                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-amber-800 hover:bg-amber-50"
                               >
                                 <FileText size={14} />
-                                <span>طلب اجتياز الامتحان</span>
+                                <span>التمبر  </span>
                               </button>
                             )}
                           </div>

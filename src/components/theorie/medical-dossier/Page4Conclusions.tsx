@@ -42,10 +42,15 @@ export function Page4Conclusions({
   setDoctorSign,
 }: Page4ConclusionsProps) {
   return (
-    <div className="w-full max-w-[620px] mx-auto text-[11px] leading-[1.55] text-black pt-6 space-y-5">
+    <div
+      className="dossier-page4 w-full max-w-[620px] mx-auto text-[11.5px] leading-[1.58] text-black font-bold pt-6 space-y-5"
+      style={{
+        fontFamily: '"Cairo", "Tajawal", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif',
+      }}
+    >
       <div className="space-y-1">
-        <div className="font-black text-[12px]">CONCLUSIONS MEDICALES</div>
-        <div className="text-[10px] leading-snug">
+        <div className="font-black text-[12.5px]">CONCLUSIONS MEDICALES</div>
+        <div className="text-[10.5px] font-bold leading-snug">
           (Se référer à la liste des affections incompatibles avec l&apos;obtention du permis de conduire et décider en conséquence en cochant une des cases ci-après)
         </div>
       </div>
@@ -59,13 +64,13 @@ export function Page4Conclusions({
             className="mt-1 accent-black"
           />
           <span className="flex-1">
-            <strong className="font-bold">APTE</strong> sans restrictions à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
+            <strong className="font-black">APTE</strong> sans restrictions à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
             <input
               type="text"
               value={apteCats}
               onChange={(e) => setApteCats(e.target.value)}
               aria-label="Catégories aptes sans restrictions"
-              className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1.5 font-semibold"
+              className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1.5 font-black text-black"
             />
           </span>
         </label>
@@ -78,52 +83,52 @@ export function Page4Conclusions({
             className="mt-1 accent-black"
           />
           <span className="flex-1">
-            <strong className="font-bold">APTE</strong> à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
+            <strong className="font-black">APTE</strong> à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
             <input
               type="text"
               value={restrictedCats}
               onChange={(e) => setRestrictedCats(e.target.value)}
               aria-label="Catégories aptes avec restrictions"
-              className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1.5 font-semibold"
+              className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1.5 font-black text-black"
             />
           </span>
         </label>
 
         <div className="pl-7 space-y-2">
-          <div className="font-bold underline">
+          <div className="font-black underline">
             avec les restrictions ou conditions{' '}
-            <span className="font-normal no-underline">
+            <span className="font-bold no-underline">
               (limitation de la durée, appareillage ou aménagements) :
             </span>
           </div>
           <div className="flex items-baseline gap-2">
-            <span>*</span>
+            <span className="font-black">*</span>
             <input
               type="text"
               value={restriction1}
               onChange={(e) => setRestriction1(e.target.value)}
               aria-label="Restriction 1"
-              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1"
+              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
           <div className="flex items-baseline gap-2">
-            <span>*</span>
+            <span className="font-black">*</span>
             <input
               type="text"
               value={restriction2}
               onChange={(e) => setRestriction2(e.target.value)}
               aria-label="Restriction 2"
-              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1"
+              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
           <div className="flex items-baseline gap-2">
-            <span>*</span>
+            <span className="font-black">*</span>
             <input
               type="text"
               value={restriction3}
               onChange={(e) => setRestriction3(e.target.value)}
               aria-label="Restriction 3"
-              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1"
+              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
         </div>
@@ -131,41 +136,41 @@ export function Page4Conclusions({
 
       <div className="pt-8 space-y-4">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span>Fait à</span>
+          <span className="font-black">Fait à</span>
           <input
             type="text"
             value={faitCity}
             onChange={(e) => setFaitCity(e.target.value)}
             aria-label="Fait à"
-            className="w-40 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold"
+            className="w-40 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
           />
-          <span>, le</span>
+          <span className="font-black">, le</span>
           <input
             type="text"
             value={faitDate}
             onChange={(e) => setFaitDate(e.target.value)}
             aria-label="Date"
-            className="w-44 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold"
+            className="w-44 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
           />
         </div>
 
         <div className="flex flex-wrap items-baseline justify-between gap-4 pt-2">
           <div className="flex items-baseline gap-1.5">
-            <span>Médecin signataire :</span>
+            <span className="font-black">Médecin signataire :</span>
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span>Dr</span>
+            <span className="font-black">Dr</span>
             <input
               type="text"
               value={doctorSign}
               onChange={(e) => setDoctorSign(e.target.value)}
               aria-label="Dr signataire"
-              className="w-56 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold"
+              className="w-56 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
         </div>
 
-        <div className="text-right pr-10 pt-2 text-[10.5px] font-medium">
+        <div className="text-right pr-10 pt-2 text-[11px] font-black">
           Signature et cachet
         </div>
       </div>

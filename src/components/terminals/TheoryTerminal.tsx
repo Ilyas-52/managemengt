@@ -47,6 +47,29 @@ const HEAVY_LICENSES = ['C', 'D', 'E'];
 const PRINT_TYPES = ['B', 'C', 'D', 'E', 'A'];
 const TRANCHES = [1, 2, 3, 4, 5, 6] as const;
 
+const DATE_KEYS = new Set([
+  'registration_date',
+  'exam_date',
+  'exam2_date',
+  'birth_date',
+  'cin_expiry',
+  'training_end_date',
+  'extension_permit_date',
+  'session_passed_date',
+  't1_date',
+  't2_date',
+  't3_date',
+  't4_date',
+  't5_date',
+  't6_date',
+  'tranche_1_date',
+  'tranche_2_date',
+  'tranche_3_date',
+  'tranche_4_date',
+  'tranche_5_date',
+  'tranche_6_date',
+]);
+
 const normalizeLicense = (t?: string | null) => String(t || 'B').trim().toUpperCase();
 
 const isTruckTableLicense = (t?: string | null) => {
@@ -69,6 +92,17 @@ const pickStr = (obj: Record<string, any> | null | undefined, ...keys: string[])
 };
 
 const toDateOrEmpty = (v: unknown) => (v ? String(v).split('T')[0] : '');
+
+const sanitizeDatesInPayload = (payload: Record<string, any>) => {
+  const cleaned: Record<string, any> = { ...payload };
+  for (const key of Object.keys(cleaned)) {
+    if (DATE_KEYS.has(key)) {
+      const normalized = toDateOrEmpty(cleaned[key]);
+      cleaned[key] = normalized || null;
+    }
+  }
+  return cleaned;
+};
 
 function createEmptyForm(agenceName: string): TheoryFormData {
   return {
@@ -362,7 +396,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         exam_date: toDateOrEmpty(formData.examDate) || null,
       };
 
-      const payload: Record<string, any> = isTruckTable
+      const rawPayload: Record<string, any> = isTruckTable
         ? {
             first_name: formData.firstName,
             last_name: formData.lastName,
@@ -381,7 +415,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             t5: Number(formData.t5) || 0,
             t6: Number(formData.t6) || 0,
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
-            ...(licenseCode === 'A' && supportsCard ? { candidate_card: cardPayload } : {}),
+            ...(licenseCode === 'A' && supportsCard && cardPayload ? { candidate_card: cardPayload } : {}),
           }
         : {
             first_name: formData.firstName,
@@ -398,8 +432,10 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             pratique_note: mergedNotes,
             ...commonDates,
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
-            ...(supportsCard ? { candidate_card: cardPayload } : {}),
+            ...(supportsCard && cardPayload ? { candidate_card: cardPayload } : {}),
           };
+
+      const payload = sanitizeDatesInPayload(rawPayload);
 
       const op = selectedStudentId
         ? await supabase.from(table).update(payload).eq('id', selectedStudentId).select('*').maybeSingle()
@@ -805,17 +841,17 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         agenceName={agenceName}
       />
       <RegisterBookPrint
-  isOpen={modals.book}
-  onClose={() => setModals((m) => ({ ...m, book: false }))}
-  currentCandidate={formData}
-  onClearCurrentCandidate={() => jumpToRegistrationForm(true)}
-  agenceId={agenceId}
-  agenceName={agenceName}
-  onConfirmedCountChange={setRegisterBookCount}
-  students={registerStudents}
-  examResults={examResults}
-  reportDate={selectedDate}
-/>
+        isOpen={modals.book}
+        onClose={() => setModals((m) => ({ ...m, book: false }))}
+        currentCandidate={formData}
+        onClearCurrentCandidate={() => jumpToRegistrationForm(true)}
+        agenceId={agenceId}
+        agenceName={agenceName}
+        onConfirmedCountChange={setRegisterBookCount}
+        students={registerStudents}
+        examResults={examResults}
+        reportDate={selectedDate}
+      />
       <EndTrainingCertPrint
         isOpen={modals.cert}
         onClose={() => setModals((m) => ({ ...m, cert: false }))}

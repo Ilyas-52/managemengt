@@ -141,27 +141,27 @@ export default function MedicalCertPrint({
   const renderSheet = () => (
     <div
       dir="ltr"
-      className="med-sheet bg-white text-black px-7 py-5 text-[11.5px] leading-[1.48] border border-black flex flex-col justify-between"
+      className="med-sheet bg-white text-black font-bold px-7 py-5 text-[11.5px] leading-[1.5] border border-black flex flex-col justify-between"
     >
       <div>
         {/* Top Header + Large Square Photo */}
         <div className="flex items-start justify-between gap-4 mb-3">
           <div className="flex-1 pt-1 text-center space-y-0.5">
-            <div className="text-[13.5px] font-black tracking-wide text-black">
+            <div className="text-[14px] font-black tracking-wide text-black">
               CERTIFICAT MEDICAL D&apos;APTITUDE
             </div>
-            <div className="text-[12.5px] font-extrabold text-black">
+            <div className="text-[12.5px] font-black text-black">
               A LA CONDUITE DES VEHICULES A MOTEUR ETABLI
             </div>
-            <div className="text-[12.5px] font-extrabold text-black">
+            <div className="text-[12.5px] font-black text-black">
               PAR LE MEDECIN AGREE EXAMINATEUR
             </div>
-            <div className="pt-1.5 text-[11px] font-bold text-black">
+            <div className="pt-1.5 text-[11px] font-black text-black">
               VOLET N°1
             </div>
           </div>
 
-          <div className="w-[144px] h-[144px] border-2 border-black flex items-center justify-center shrink-0 text-[12px] font-semibold text-black">
+          <div className="w-[144px] h-[144px] border-2 border-black flex items-center justify-center shrink-0 text-[12px] font-black text-black">
             Photo
           </div>
         </div>
@@ -169,107 +169,107 @@ export default function MedicalCertPrint({
         {/* Prefecture + Order */}
         <div className="space-y-1.5 mb-3">
           <div className="flex items-baseline gap-1.5">
-            <span className="whitespace-nowrap font-medium">Préfecture/Province</span>
+            <span className="whitespace-nowrap font-black">Préfecture/Province</span>
             <input
               type="text"
               value={province}
               onChange={(e) => setProvince(e.target.value)}
               aria-label="Préfecture/Province"
-              className="w-64 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="w-64 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="whitespace-nowrap font-medium">n° ordre</span>
+            <span className="whitespace-nowrap font-black">n° ordre</span>
             <input
               type="text"
               value={orderNum}
               onChange={(e) => setOrderNum(e.target.value)}
               aria-label="numéro d'ordre"
-              className="w-20 border-b border-dotted border-black bg-transparent outline-none px-1 text-center font-semibold text-black"
+              className="w-20 border-b border-dotted border-black bg-transparent outline-none px-1 text-center font-black text-black"
             />
-            <span>/</span>
+            <span className="font-black">/</span>
             <input
               type="text"
               value={orderYear}
               onChange={(e) => setOrderYear(e.target.value)}
               aria-label="année d'ordre"
-              className="w-36 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="w-36 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
         </div>
 
         {/* Partie réservée au candidat */}
-        <div className="text-center font-bold underline underline-offset-2 mb-2 text-[12px]">
+        <div className="text-center font-black underline underline-offset-2 mb-2 text-[12.5px]">
           Partie réservée au candidat¹
         </div>
 
         <div className="space-y-1.5 mb-2">
           <div className="flex items-baseline gap-1.5">
-            <span className="whitespace-nowrap">Mlle, Mme, Mr :</span>
-            <span className="flex-1 border-b border-dotted border-black px-1 font-semibold min-h-[18px]">
+            <span className="whitespace-nowrap font-black">Mlle, Mme, Mr :</span>
+            <span className="flex-1 border-b border-dotted border-black px-1 font-black min-h-[18px]">
               {candidateFullName}
             </span>
           </div>
 
           <div className="flex items-baseline gap-2">
-            <span className="whitespace-nowrap">Né(e) le :</span>
-            <span className="w-28 border-b border-dotted border-black px-1 text-center font-semibold min-h-[18px]">
+            <span className="whitespace-nowrap font-black">Né(e) le :</span>
+            <span className="w-28 border-b border-dotted border-black px-1 text-center font-black min-h-[18px]">
               {birthDate}
             </span>
-            <span className="whitespace-nowrap">à</span>
-            <span className="flex-1 border-b border-dotted border-black px-1 font-semibold min-h-[18px]">
+            <span className="whitespace-nowrap font-black">à</span>
+            <span className="flex-1 border-b border-dotted border-black px-1 font-black min-h-[18px]">
               {birthPlace}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="flex items-baseline gap-1.5">
-              <span className="whitespace-nowrap">CNIE :</span>
-              <span className="flex-1 border-b border-dotted border-black px-1 font-semibold uppercase min-h-[18px]">
+              <span className="whitespace-nowrap font-black">CNIE :</span>
+              <span className="flex-1 border-b border-dotted border-black px-1 font-black uppercase min-h-[18px]">
                 {cin}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5">
-              <span className="whitespace-nowrap">Permis de conduire :</span>
-              <span className="flex-1 border-b border-dotted border-black px-1 font-semibold uppercase min-h-[18px]">
+              <span className="whitespace-nowrap font-black">Permis de conduire :</span>
+              <span className="flex-1 border-b border-dotted border-black px-1 font-black uppercase min-h-[18px]">
                 {licenseType}
               </span>
             </div>
           </div>
 
           <div className="flex items-baseline gap-1.5">
-            <span className="whitespace-nowrap">Profession :</span>
+            <span className="whitespace-nowrap font-black">Profession :</span>
             <input
               type="text"
               value={profession}
               onChange={(e) => setProfession(e.target.value)}
               aria-label="Profession"
-              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
 
           <div className="flex items-baseline gap-1.5">
-            <span className="whitespace-nowrap">Demeurant à² :</span>
+            <span className="whitespace-nowrap font-black">Demeurant à² :</span>
             <input
               type="text"
               value={addressOverride}
               onChange={(e) => setAddressOverride(e.target.value)}
               aria-label="Demeurant à"
-              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
         </div>
 
-        <div className="text-right text-[11px] font-medium mb-2.5 pr-2">
+        <div className="text-right text-[11px] font-black mb-2.5 pr-2">
           Signature du candidat
         </div>
 
         {/* Partie réservée au médecin */}
-        <div className="text-center font-bold underline underline-offset-2 mb-2 text-[12px]">
+        <div className="text-center font-black underline underline-offset-2 mb-2 text-[12.5px]">
           Partie réservée au médecin
         </div>
 
-        <div className="space-y-1.5 mb-2.5 text-[11px]">
+        <div className="space-y-1.5 mb-2.5 text-[11.5px] font-bold">
           <div className="flex flex-wrap items-baseline gap-1">
             <span>Je soussigné(e), Dr</span>
             <input
@@ -277,7 +277,7 @@ export default function MedicalCertPrint({
               value={doctorName}
               onChange={(e) => setDoctorName(e.target.value)}
               aria-label="Nom du médecin"
-              className="flex-1 min-w-[180px] border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="flex-1 min-w-[180px] border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
             <span>médecin agréé pour l&apos;examen</span>
           </div>
@@ -289,7 +289,7 @@ export default function MedicalCertPrint({
               value={doctorCity}
               onChange={(e) => setDoctorCity(e.target.value)}
               aria-label="Ville du médecin"
-              className="flex-1 min-w-[120px] border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="flex-1 min-w-[120px] border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
 
@@ -300,7 +300,7 @@ export default function MedicalCertPrint({
               value={doctorProvince}
               onChange={(e) => setDoctorProvince(e.target.value)}
               aria-label="Province du médecin"
-              className="w-48 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="w-48 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
             <span>, déclare avoir examiné le candidat susnommé pour la</span>
           </div>
@@ -309,13 +309,13 @@ export default function MedicalCertPrint({
         </div>
 
         {/* Categories Table (unchecked by default) */}
-        <table className="w-full max-w-[490px] mx-auto border-collapse border border-black text-[11px] mb-3">
+        <table className="w-full max-w-[490px] mx-auto border-collapse border border-black text-[11px] font-black mb-3">
           <thead>
             <tr className="bg-white">
-              <th className="border border-black px-2 py-1 text-center font-bold w-[34%]">Catégorie</th>
-              <th className="border border-black px-2 py-1 text-center font-bold w-[16%]">Cocher</th>
-              <th className="border border-black px-2 py-1 text-center font-bold w-[34%]">Catégorie</th>
-              <th className="border border-black px-2 py-1 text-center font-bold w-[16%]">Cocher</th>
+              <th className="border border-black px-2 py-1 text-center font-black w-[34%]">Catégorie</th>
+              <th className="border border-black px-2 py-1 text-center font-black w-[16%]">Cocher</th>
+              <th className="border border-black px-2 py-1 text-center font-black w-[34%]">Catégorie</th>
+              <th className="border border-black px-2 py-1 text-center font-black w-[16%]">Cocher</th>
             </tr>
           </thead>
           <tbody>
@@ -386,7 +386,7 @@ export default function MedicalCertPrint({
         </table>
 
         {/* Aptitude */}
-        <div className="space-y-1.5 text-[11px] mb-3">
+        <div className="space-y-1.5 text-[11px] font-bold mb-3">
           <div>
             Au terme de cet examen, je certifie avoir vérifié l&apos;aptitude du candidat à la conduite et conclus que l&apos;intéressé(e) est :
           </div>
@@ -399,13 +399,13 @@ export default function MedicalCertPrint({
               className="mt-0.5 accent-black"
             />
             <span className="flex-1">
-              <strong className="font-bold">APTE</strong> sans restrictions à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
+              <strong className="font-black">APTE</strong> sans restrictions à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
               <input
                 type="text"
                 value={apteCategories}
                 onChange={(e) => setApteCategories(e.target.value)}
                 aria-label="Catégories aptes sans restrictions"
-                className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1 font-semibold text-black"
+                className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1 font-black text-black"
               />
             </span>
           </label>
@@ -418,56 +418,56 @@ export default function MedicalCertPrint({
               className="mt-0.5 accent-black"
             />
             <span className="flex-1">
-              <strong className="font-bold">APTE</strong> à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
+              <strong className="font-black">APTE</strong> à la conduite d&apos;un véhicule à moteur de la ou des catégories demandées suivantes :
               <input
                 type="text"
                 value={restrictedCategories}
                 onChange={(e) => setRestrictedCategories(e.target.value)}
                 aria-label="Catégories aptes avec restrictions"
-                className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1 font-semibold text-black"
+                className="w-full border-b border-dotted border-black bg-transparent outline-none px-1 mt-1 font-black text-black"
               />
             </span>
           </label>
 
           <div className="pl-5 space-y-1 pt-0.5">
-            <div className="font-bold underline">
-              avec les restrictions ou conditions <span className="font-normal no-underline">(limitation de la durée, appareillage ou aménagements) :</span>
+            <div className="font-black underline">
+              avec les restrictions ou conditions <span className="font-bold no-underline">(limitation de la durée, appareillage ou aménagements) :</span>
             </div>
             <div className="flex items-baseline gap-1.5">
-              <span>*</span>
+              <span className="font-black">*</span>
               <input
                 type="text"
                 value={restriction1}
                 onChange={(e) => setRestriction1(e.target.value)}
                 aria-label="Restriction 1"
-                className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 text-black"
+                className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
               />
             </div>
             <div className="flex items-baseline gap-1.5">
-              <span>*</span>
+              <span className="font-black">*</span>
               <input
                 type="text"
                 value={restriction2}
                 onChange={(e) => setRestriction2(e.target.value)}
                 aria-label="Restriction 2"
-                className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 text-black"
+                className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
               />
             </div>
             <div className="flex items-baseline gap-1.5">
-              <span>*</span>
+              <span className="font-black">*</span>
               <input
                 type="text"
                 value={restriction3}
                 onChange={(e) => setRestriction3(e.target.value)}
                 aria-label="Restriction 3"
-                className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 text-black"
+                className="flex-1 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
               />
             </div>
           </div>
         </div>
 
         {/* Footer Signature */}
-        <div className="space-y-2 mt-3 text-[11px]">
+        <div className="space-y-2 mt-3 text-[11px] font-bold">
           <div className="flex items-baseline justify-end gap-2 pr-8">
             <span>Fait à</span>
             <input
@@ -475,7 +475,7 @@ export default function MedicalCertPrint({
               value={faitCity}
               onChange={(e) => setFaitCity(e.target.value)}
               aria-label="Fait à"
-              className="w-32 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="w-32 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
             <span>, le</span>
             <input
@@ -483,27 +483,27 @@ export default function MedicalCertPrint({
               value={faitDate}
               onChange={(e) => setFaitDate(e.target.value)}
               aria-label="Date de signature"
-              className="w-28 border-b border-dotted border-black bg-transparent outline-none px-1 text-center font-semibold text-black"
+              className="w-28 border-b border-dotted border-black bg-transparent outline-none px-1 text-center font-black text-black"
             />
           </div>
 
-          <div className="text-right pr-8 font-medium">Signature et cachet</div>
+          <div className="text-right pr-8 font-black">Signature et cachet</div>
 
           <div className="flex items-baseline gap-1.5 pt-1">
-            <span>Dr</span>
+            <span className="font-black">Dr</span>
             <input
               type="text"
               value={doctorSignName}
               onChange={(e) => setDoctorSignName(e.target.value)}
               aria-label="Dr signature"
-              className="w-56 border-b border-dotted border-black bg-transparent outline-none px-1 font-semibold text-black"
+              className="w-56 border-b border-dotted border-black bg-transparent outline-none px-1 font-black text-black"
             />
           </div>
         </div>
       </div>
 
       {/* Footnotes */}
-      <div className="border-t border-black pt-1.5 mt-3 text-[9.5px] space-y-0.5">
+      <div className="border-t border-black pt-1.5 mt-3 text-[9.5px] font-bold space-y-0.5">
         <div>¹ Partie à remplir par le candidat.</div>
         <div>² Adresse mentionnée dans la CNIE.</div>
       </div>
@@ -553,6 +553,10 @@ export default function MedicalCertPrint({
 
       <style jsx global>{`
         .med-print-portal { display: none; }
+        .med-sheet,
+        .med-print-portal {
+          font-family: "Cairo", "Tajawal", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
         @media print {
           @page { size: A4 portrait; margin: 5mm; }
           html, body {

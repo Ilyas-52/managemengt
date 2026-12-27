@@ -99,20 +99,20 @@ export default function DeclarationHonorPrint({
   const { ar: addressAr, fr: addressFr } = splitByScript(rawAddressAr, rawAddressFr);
 
   const renderSheet = () => (
-    <div className="decl-sheet bg-white text-[#27272a] px-8 py-10 sm:px-10 sm:py-12 text-[12px] leading-[1.68] border border-[#d4d4d8] flex flex-col justify-between">
+    <div className="decl-sheet bg-white text-slate-950 font-bold px-8 py-10 sm:px-10 sm:py-12 text-[12.5px] leading-[1.7] border border-slate-950 flex flex-col justify-between">
       <div>
         {/* Header */}
         <div className="text-center mb-7 space-y-1">
-          <div className="text-[14.5px] font-bold text-[#1f2937]" dir="rtl">
+          <div className="text-[15.5px] font-black text-slate-950" dir="rtl">
             تصريح بالشرف للمرشح أو السائق
           </div>
-          <div className="text-[14.5px] font-extrabold tracking-wide text-[#1f2937]" dir="ltr">
+          <div className="text-[15px] font-black tracking-wide text-slate-950" dir="ltr">
             DECLARATION SUR L&apos;HONNEUR DU CANDIDAT / CONDUCTEUR
           </div>
-          <div className="text-[11px] text-[#3f3f46]" dir="rtl">
+          <div className="text-[11.5px] font-bold text-slate-900" dir="rtl">
             (شهادة طبية للحصول على أو تجديد رخصة السياقة)
           </div>
-          <div className="text-[11px] text-[#3f3f46]" dir="ltr">
+          <div className="text-[11.5px] font-bold text-slate-900" dir="ltr">
             (visite médicale pour l&apos;obtention ou le renouvellement du permis de conduire)
           </div>
         </div>
@@ -120,80 +120,80 @@ export default function DeclarationHonorPrint({
         {/* Identity Block: AR (Right) | FR (Left) */}
         <div className="grid grid-cols-2 gap-x-9 gap-y-3 mb-9">
           {/* Right: AR */}
-          <div dir="rtl" className="space-y-2.5 text-right">
+          <div dir="rtl" className="space-y-2.5 text-right font-bold">
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">أنا الموقع(ة) أسفله :</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold text-[#18181b]">
+              <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black text-slate-950">
                 {fullNameAr}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">المزداد(ة) في :</span>
-              <span className="w-24 border-b border-dotted border-[#3f3f46] px-1 text-center font-semibold text-[#18181b]">
+              <span className="w-24 border-b border-dotted border-slate-900 px-1 text-center font-black text-slate-950">
                 {birthDate}
               </span>
               <span className="whitespace-nowrap">بـ</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold text-[#18181b]">
+              <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black text-slate-950">
                 {birthPlaceAr}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">ب. و. ت. إ :</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold uppercase text-[#18181b]">
+              <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black uppercase text-slate-950">
                 {cin}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">المهنة :</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] h-4" />
+              <span className="flex-1 border-b border-dotted border-slate-900 h-4" />
             </div>
             <div className="space-y-2.5 pt-0.5">
               <div className="flex items-baseline gap-1.5">
                 <span className="whitespace-nowrap">القاطن(ة) بـ :</span>
-                <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold text-[#18181b]">
+                <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black text-slate-950">
                   {addressAr}
                 </span>
               </div>
-              <div className="border-b border-dotted border-[#3f3f46] h-4" />
+              <div className="border-b border-dotted border-slate-900 h-4" />
             </div>
           </div>
 
           {/* Left: FR */}
-          <div dir="ltr" className="space-y-2.5 text-left">
+          <div dir="ltr" className="space-y-2.5 text-left font-bold">
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">Je soussigné(e), Mlle, Mme, Mr :</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold text-[#18181b]">
+              <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black text-slate-950">
                 {fullNameFr}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">Né(e) le :</span>
-              <span className="w-24 border-b border-dotted border-[#3f3f46] px-1 text-center font-semibold text-[#18181b]">
+              <span className="w-24 border-b border-dotted border-slate-900 px-1 text-center font-black text-slate-950">
                 {birthDate}
               </span>
               <span className="whitespace-nowrap">à</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold text-[#18181b]">
+              <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black text-slate-950">
                 {birthPlaceFr}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">CNIE :</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold uppercase text-[#18181b]">
+              <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black uppercase text-slate-950">
                 {cin}
               </span>
             </div>
             <div className="flex items-baseline gap-1.5">
               <span className="whitespace-nowrap">Profession :</span>
-              <span className="flex-1 border-b border-dotted border-[#3f3f46] h-4" />
+              <span className="flex-1 border-b border-dotted border-slate-900 h-4" />
             </div>
             <div className="space-y-2.5 pt-0.5">
               <div className="flex items-baseline gap-1.5">
                 <span className="whitespace-nowrap">Résidant(e) à :</span>
-                <span className="flex-1 border-b border-dotted border-[#3f3f46] px-1 font-semibold text-[#18181b]">
+                <span className="flex-1 border-b border-dotted border-slate-900 px-1 font-black text-slate-950">
                   {addressFr}
                 </span>
               </div>
-              <div className="border-b border-dotted border-[#3f3f46] h-4" />
+              <div className="border-b border-dotted border-slate-900 h-4" />
             </div>
           </div>
         </div>
@@ -201,14 +201,14 @@ export default function DeclarationHonorPrint({
         {/* Atteste sur l'honneur */}
         <div className="grid grid-cols-2 gap-x-9 mb-6">
           <div dir="rtl" className="space-y-1.5 text-right">
-            <div className="font-bold text-[12.5px] text-[#1f2937]">أشهد بشرفي بما يلي :</div>
-            <div className="text-[11px] text-[#3f3f46]">
+            <div className="font-black text-[13px] text-slate-950">أشهد بشرفي بما يلي :</div>
+            <div className="text-[11.5px] font-bold text-slate-900">
               - أن المعلومات التي سأدلي بها للطبيب المكلف بالفحص الطبي للأهلية لرخصة السياقة ستكون صحيحة.
             </div>
           </div>
           <div dir="ltr" className="space-y-1.5 text-left">
-            <div className="font-bold text-[12.5px] text-[#1f2937]">Atteste sur l&apos;honneur les faits suivants :</div>
-            <div className="text-[11px] text-[#3f3f46]">
+            <div className="font-black text-[13px] text-slate-950">Atteste sur l&apos;honneur les faits suivants :</div>
+            <div className="text-[11.5px] font-bold text-slate-900">
               - Toutes les informations que je communiquerai au médecin en charge de la visite médicale
               d&apos;aptitude pour permis de conduire seront exactes.
             </div>
@@ -216,15 +216,15 @@ export default function DeclarationHonorPrint({
         </div>
 
         {/* A ce jour (empty boxes by default) */}
-        <div className="grid grid-cols-2 gap-x-9 mb-4">
+        <div className="grid grid-cols-2 gap-x-9 mb-4 font-bold">
           <div dir="rtl" className="space-y-2 text-right">
-            <div className="font-bold text-[12.5px] text-[#1f2937]">أنه لتاريخ هذا اليوم (1) :</div>
+            <div className="font-black text-[13px] text-slate-950">أنه لتاريخ هذا اليوم (1) :</div>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={noDiseaseChecked}
                 onChange={(e) => setNoDiseaseChecked(e.target.checked)}
-                className="accent-[#27272a]"
+                className="accent-slate-950"
               />
               <span>لا أعاني من أي مرض</span>
             </label>
@@ -233,20 +233,20 @@ export default function DeclarationHonorPrint({
                 type="checkbox"
                 checked={hasDiseaseChecked}
                 onChange={(e) => setHasDiseaseChecked(e.target.checked)}
-                className="accent-[#27272a]"
+                className="accent-slate-950"
               />
               <span>أعاني من المرض أو الأمراض التالية :</span>
             </label>
           </div>
 
           <div dir="ltr" className="space-y-2 text-left">
-            <div className="font-bold text-[12.5px] text-[#1f2937]">A ce jour (1) :</div>
+            <div className="font-black text-[13px] text-slate-950">A ce jour (1) :</div>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={noDiseaseChecked}
                 onChange={(e) => setNoDiseaseChecked(e.target.checked)}
-                className="accent-[#27272a]"
+                className="accent-slate-950"
               />
               <span>Je ne souffre d&apos;aucune maladie</span>
             </label>
@@ -255,7 +255,7 @@ export default function DeclarationHonorPrint({
                 type="checkbox"
                 checked={hasDiseaseChecked}
                 onChange={(e) => setHasDiseaseChecked(e.target.checked)}
-                className="accent-[#27272a]"
+                className="accent-slate-950"
               />
               <span>Je souffre de la (des) maladie(s) citée(s) ci-après :</span>
             </label>
@@ -269,26 +269,26 @@ export default function DeclarationHonorPrint({
             value={diseaseLine1}
             onChange={(e) => setDiseaseLine1(e.target.value)}
             aria-label="تفاصيل المرض 1"
-            className="w-full border-b border-dotted border-[#3f3f46] bg-transparent outline-none text-[12px] text-[#18181b] px-1"
+            className="w-full border-b border-dotted border-slate-900 bg-transparent outline-none text-[12.5px] font-black text-slate-950 px-1"
           />
           <input
             type="text"
             value={diseaseLine2}
             onChange={(e) => setDiseaseLine2(e.target.value)}
             aria-label="تفاصيل المرض 2"
-            className="w-full border-b border-dotted border-[#3f3f46] bg-transparent outline-none text-[12px] text-[#18181b] px-1"
+            className="w-full border-b border-dotted border-slate-900 bg-transparent outline-none text-[12.5px] font-black text-slate-950 px-1"
           />
           <input
             type="text"
             value={diseaseLine3}
             onChange={(e) => setDiseaseLine3(e.target.value)}
             aria-label="تفاصيل المرض 3"
-            className="w-full border-b border-dotted border-[#3f3f46] bg-transparent outline-none text-[12px] text-[#18181b] px-1"
+            className="w-full border-b border-dotted border-slate-900 bg-transparent outline-none text-[12.5px] font-black text-slate-950 px-1"
           />
         </div>
 
         {/* Engagement */}
-        <div className="grid grid-cols-2 gap-x-9 mb-8 text-[11px] text-[#3f3f46]">
+        <div className="grid grid-cols-2 gap-x-9 mb-8 text-[11.5px] font-bold text-slate-900">
           <div dir="rtl" className="text-right">
             من خلال هذا الالتزام، أحطت علماً بالنتائج والمتابعات التي أتعرض لها في حالة الإدلاء بتصريحات كاذبة.
           </div>
@@ -299,7 +299,7 @@ export default function DeclarationHonorPrint({
         </div>
 
         {/* Fait à / le (empty by default) */}
-        <div className="grid grid-cols-2 gap-x-9 mb-10">
+        <div className="grid grid-cols-2 gap-x-9 mb-10 font-bold">
           <div dir="rtl" className="flex items-baseline gap-2 text-right">
             <span className="whitespace-nowrap">حرر بـ</span>
             <input
@@ -307,7 +307,7 @@ export default function DeclarationHonorPrint({
               value={city}
               onChange={(e) => setCity(e.target.value)}
               aria-label="حرر بـ"
-              className="w-32 border-b border-dotted border-[#3f3f46] bg-transparent outline-none px-1 font-semibold text-[#18181b]"
+              className="w-32 border-b border-dotted border-slate-900 bg-transparent outline-none px-1 font-black text-slate-950"
             />
             <span className="whitespace-nowrap">في</span>
             <input
@@ -315,7 +315,7 @@ export default function DeclarationHonorPrint({
               value={dateStr}
               onChange={(e) => setDateStr(e.target.value)}
               aria-label="تاريخ التحرير"
-              className="w-24 border-b border-dotted border-[#3f3f46] bg-transparent outline-none px-1 text-center font-semibold text-[#18181b]"
+              className="w-24 border-b border-dotted border-slate-900 bg-transparent outline-none px-1 text-center font-black text-slate-950"
             />
           </div>
 
@@ -326,7 +326,7 @@ export default function DeclarationHonorPrint({
               value={city}
               onChange={(e) => setCity(e.target.value)}
               aria-label="Fait à"
-              className="w-32 border-b border-dotted border-[#3f3f46] bg-transparent outline-none px-1 font-semibold text-[#18181b]"
+              className="w-32 border-b border-dotted border-slate-900 bg-transparent outline-none px-1 font-black text-slate-950"
             />
             <span className="whitespace-nowrap">, le</span>
             <input
@@ -334,7 +334,7 @@ export default function DeclarationHonorPrint({
               value={dateStr}
               onChange={(e) => setDateStr(e.target.value)}
               aria-label="Date"
-              className="w-24 border-b border-dotted border-[#3f3f46] bg-transparent outline-none px-1 text-center font-semibold text-[#18181b]"
+              className="w-24 border-b border-dotted border-slate-900 bg-transparent outline-none px-1 text-center font-black text-slate-950"
             />
           </div>
         </div>
@@ -342,14 +342,14 @@ export default function DeclarationHonorPrint({
         {/* Signature */}
         <div className="flex justify-start mb-12">
           <div className="text-center space-y-1 pl-8">
-            <div className="font-bold text-[12px] text-[#1f2937]" dir="ltr">Signature légalisée</div>
-            <div className="font-bold text-[12px] text-[#1f2937]" dir="rtl">التوقيع مصادق عليه</div>
+            <div className="font-black text-[12.5px] text-slate-950" dir="ltr">Signature légalisée</div>
+            <div className="font-black text-[12.5px] text-slate-950" dir="rtl">التوقيع مصادق عليه</div>
           </div>
         </div>
       </div>
 
       {/* Footnote */}
-      <div className="flex justify-between text-[10px] text-[#3f3f46] pt-4">
+      <div className="flex justify-between text-[10.5px] font-bold text-slate-900 pt-4">
         <span dir="rtl">(1) يشطب على الإشارة غير المفيدة</span>
         <span dir="ltr">(1) Rayer la mention inutile</span>
       </div>
@@ -359,16 +359,16 @@ export default function DeclarationHonorPrint({
   return (
     <>
       <div className="fixed inset-0 z-[500] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-        <div className="bg-white w-full max-w-[860px] rounded-2xl shadow-2xl border border-[#e4e4e7] overflow-hidden my-auto max-h-[95vh] flex flex-col">
-          <div className="px-4 py-3 bg-white border-b border-[#e4e4e7] flex items-center justify-between gap-2" dir="rtl">
-            <span className="text-sm font-black text-[#27272a]">
+        <div className="bg-white w-full max-w-[860px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[95vh] flex flex-col">
+          <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2" dir="rtl">
+            <span className="text-sm font-black text-slate-950">
               تصريح بالشرف — {fullNameAr || 'مترشح'}
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-4 py-2 rounded-xl bg-[#27272a] hover:bg-[#18181b] text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-950 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer size={15} />
                 <span>تحميل / طباعة PDF</span>
@@ -376,7 +376,7 @@ export default function DeclarationHonorPrint({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 rounded-xl bg-[#f4f4f5] hover:bg-rose-50 hover:text-rose-600 text-[#27272a] cursor-pointer"
+                className="p-2 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-900 cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -399,11 +399,15 @@ export default function DeclarationHonorPrint({
 
       <style jsx global>{`
         .decl-print-portal { display: none; }
+        .decl-sheet,
+        .decl-print-portal {
+          font-family: "Cairo", "Tajawal", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
         @media print {
           @page { size: A4 portrait; margin: 6mm; }
           html, body {
             background: #ffffff !important;
-            color: #27272a !important;
+            color: #020617 !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }

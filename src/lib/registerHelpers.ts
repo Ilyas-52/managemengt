@@ -60,9 +60,9 @@ const BASE_PROFILES: Record<AgencyKey, Omit<ResolvedRegisterProfile, 'registerAg
     label: 'أزغار',
     monitorName: 'الياس الفاهمي',
     licenseNumber: '6834',
-    vehiclePlateB: 'clio 76/أ/10638',
+    vehiclePlateB: 'opel 76/8633/أ',
     vehiclePlateA: null,
-    vehiclePlate: 'clio 76/أ/10638',
+    vehiclePlate: 'opel 76/أ/8633',
     isTazaghineManager: false,
   },
   tazaghine: {
@@ -70,9 +70,9 @@ const BASE_PROFILES: Record<AgencyKey, Omit<ResolvedRegisterProfile, 'registerAg
     label: 'تازغين',
     monitorName: 'محمد بن يعقوب',
     licenseNumber: '696',
-    vehiclePlateB: 'opel 76/أ/8633',
+    vehiclePlateB: 'clio 76/أ/10638',
     vehiclePlateA: 'yamax/أ/12350',
-    vehiclePlate: 'opel 76/أ/8633',
+    vehiclePlate: 'clio 76/أ/10638',
     isTazaghineManager: true,
   },
 };

@@ -10,19 +10,24 @@ const DottedBlock = () => (
 
 export function Page3Specialist() {
   return (
-    <div className="w-full max-w-[600px] mx-auto text-[10.5px] leading-[1.45] text-black space-y-6 py-4">
+    <div
+      className="dossier-page3 w-full text-[11px] leading-[1.46] text-black font-bold space-y-6 py-4"
+      style={{
+        fontFamily: '"Cairo", "Tajawal", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif',
+      }}
+    >
       <div>
-        <div className="font-black text-[11px] mb-2">AVIS MEDICAL SPECIALISE</div>
-        <table className="w-full border-collapse border border-black text-[10px]">
+        <div className="font-black text-[11.5px] mb-2">AVIS MEDICAL SPECIALISE</div>
+        <table className="w-full border-collapse border border-black text-[10.5px] font-bold">
           <thead>
             <tr>
-              <th className="border border-black px-2 py-1.5 text-center font-bold w-[30%]">
+              <th className="border border-black px-2 py-1.5 text-center font-black w-[30%]">
                 Avis demandé
               </th>
-              <th className="border border-black px-2 py-1.5 text-center font-bold w-[28%]">
+              <th className="border border-black px-2 py-1.5 text-center font-black w-[28%]">
                 Résultats
               </th>
-              <th className="border border-black px-2 py-1.5 text-center font-bold w-[42%]">
+              <th className="border border-black px-2 py-1.5 text-center font-black w-[42%]">
                 Observations
               </th>
             </tr>
@@ -46,17 +51,17 @@ export function Page3Specialist() {
       </div>
 
       <div>
-        <div className="font-black text-[11px] mb-2">EXAMENS COMPLEMENTAIRES DEMANDES</div>
-        <table className="w-full border-collapse border border-black text-[10px]">
+        <div className="font-black text-[11.5px] mb-2">EXAMENS COMPLEMENTAIRES DEMANDES</div>
+        <table className="w-full border-collapse border border-black text-[10.5px] font-bold">
           <thead>
             <tr>
-              <th className="border border-black px-2 py-1.5 text-center font-bold w-[30%]">
+              <th className="border border-black px-2 py-1.5 text-center font-black w-[30%]">
                 Examen demandé
               </th>
-              <th className="border border-black px-2 py-1.5 text-center font-bold w-[28%]">
+              <th className="border border-black px-2 py-1.5 text-center font-black w-[28%]">
                 Résultats
               </th>
-              <th className="border border-black px-2 py-1.5 text-center font-bold w-[42%]">
+              <th className="border border-black px-2 py-1.5 text-center font-black w-[42%]">
                 Observations
               </th>
             </tr>
