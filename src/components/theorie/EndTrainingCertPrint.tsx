@@ -203,18 +203,25 @@ export default function EndTrainingCertPrint({
         ? `${candidate.firstName || ''} ${candidate.lastName || ''}`.trim()
         : '';
     const cin = candidate?.cin || '';
-    const webRef = (candidate?.webReference || candidate?.web_reference || '').trim();
-    const contractDate = formatDateSlash(candidate?.registrationDate);
+    const webRef = (candidate?.webReference || (candidate as any)?.web_reference || '').trim();
+    const honorDeclarationRef = String(
+        candidate?.declarationNumber ||
+        candidate?.contractRef ||
+        candidate?.trainingCertificateNumber ||
+        (candidate as any)?.declaration_number ||
+        ''
+    ).trim();
+    const contractDate = honorDeclarationRef || formatDateSlash(candidate?.registrationDate);
     const hours = candidate?.theoryHours ?? 20;
     const category = candidate?.licenseType || profile.category;
 
     const renderCertificate = () => (
         <div
-            className="cert-sheet bg-white text-black px-5 sm:px-7 pt-3.5 pb-2.5 flex flex-col justify-start text-[13.5px] sm:text-[14px] font-bold leading-[1.6]"
+            className="cert-sheet bg-white text-black px-5 sm:px-7 pt-3 pb-2 flex flex-col justify-start text-[13.5px] sm:text-[14px] font-bold leading-[1.58]"
             dir="rtl"
         >
             <div>
-                <h1 className="text-center text-lg sm:text-xl font-black underline underline-offset-4 mb-3.5">
+                <h1 className="text-center text-lg sm:text-xl font-black underline underline-offset-4 mb-3">
                     شهادة نهاية التكوين في تعليم السياقة
                 </h1>
 
@@ -271,7 +278,7 @@ export default function EndTrainingCertPrint({
                 </div>
 
                 {/* الإطار المدوّر في الوسط بخط واضح وبارز للأسماء */}
-                <div className="mt-4 mb-4 mx-auto w-full max-w-[92%] border-[1.5px] border-black rounded-3xl px-5 py-2 space-y-0.5 text-center text-[14.5px] sm:text-[15px]">
+                <div className="mt-3.5 mb-3.5 mx-auto w-full max-w-[92%] border-[1.5px] border-black rounded-3xl px-5 py-2 space-y-0.5 text-center text-[14.5px] sm:text-[15px]">
                     <div className="flex items-center justify-center gap-2">
                         <span className="font-black">الاسم الشخصي:</span>
                         <span className="font-black text-black">{profile.boxData.firstName}</span>
@@ -291,7 +298,7 @@ export default function EndTrainingCertPrint({
                 </div>
 
                 {/* نص الشهادة */}
-                <div className="space-y-1 leading-[1.62]">
+                <div className="space-y-1 leading-[1.58]">
                     <div className="flex items-baseline gap-1.5">
                         <span className="shrink-0">اشهد ان السيد(ة)</span>
                         <span className="flex-1 font-black px-1.5 truncate">
@@ -317,12 +324,16 @@ export default function EndTrainingCertPrint({
                         )}
                     </div>
 
-                    <div className="flex items-baseline gap-1.5">
-                        <span className="shrink-0">بناء على عقد التكوين الموقع بين الطرفين بتاريخ</span>
-                        <span className="flex-1 font-black px-1.5 truncate">
-                            {contractDate || '..................................................'}
-                        </span>
-                    </div>
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+    <span className="shrink-0">بناء على عقد التكوين الموقع بين الطرفين بتاريخ</span>
+    <span
+        className="font-black px-1.5 whitespace-nowrap overflow-hidden text-ellipsis max-w-[190px]"
+        dir="ltr"
+        title={contractDate || ''}
+    >
+        {contractDate || '..................................................'}
+    </span>
+</div>
 
                     <p className="pt-0.5">
                         تلقى (تلقت) بهذه المؤسسة دروسا نظرية وتطبيقية في تعليم السياقة المركبات من صنف{' '}
@@ -374,13 +385,13 @@ export default function EndTrainingCertPrint({
                     </p>
                 </div>
 
-                {/* الطابع والتوقيع هابطين مزيان لتحت بلا إطار خارجي حول الصفحة */}
-                <div className="mt-12">
+                {/* الطابع والتوقيع بلا مساحة زايدة لتحت */}
+                <div className="mt-4">
                     <div className="grid grid-cols-2 gap-6 items-start text-center font-black">
                         <div>طابع المؤسسة واسم الممثل القانوني للمؤسسة:</div>
                         <div>اسم وتوقيع المرشح(ة):</div>
                     </div>
-                    <div className="min-h-[54px]" />
+                    <div className="min-h-[16px]" />
                 </div>
             </div>
         </div>
@@ -483,7 +494,7 @@ export default function EndTrainingCertPrint({
                         font-size: 13.5px !important;
                         line-height: 1.56 !important;
                         padding-top: 8px !important;
-                        padding-bottom: 6px !important;
+                        padding-bottom: 4px !important;
                     }
 
                     .cert-sheet h1 {
@@ -491,7 +502,7 @@ export default function EndTrainingCertPrint({
                         margin-bottom: 12px !important;
                     }
 
-                    .cert-sheet .mt-4.mb-4 {
+                    .cert-sheet .mt-3\\.5.mb-3\\.5 {
                         margin-top: 12px !important;
                         margin-bottom: 12px !important;
                         padding-top: 8px !important;
@@ -499,12 +510,12 @@ export default function EndTrainingCertPrint({
                         font-size: 14px !important;
                     }
 
-                    .cert-sheet .mt-12 {
-                        margin-top: 28px !important;
+                    .cert-sheet .mt-4 {
+                        margin-top: 14px !important;
                     }
 
-                    .cert-sheet .min-h-\\[54px\\] {
-                        min-height: 44px !important;
+                    .cert-sheet .min-h-\\[16px\\] {
+                        min-height: 12px !important;
                     }
                 }
             `}</style>

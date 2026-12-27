@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import {
     User, CheckCircle2, Save,
     GraduationCap, Car, LockIcon,
-    AlertCircle, Trash2, Calendar
+    AlertCircle, Calendar
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -20,32 +20,16 @@ const HIDDEN_RESULTS_STORAGE_KEY = 'hamza_results_hidden_ids_v1';
 
 export default function HamzaResults({ students, examResults, updateResult, selectedAgency }: Props) {
     const [localChanges, setLocalChanges] = useState<Record<string, Partial<ExamResult> & { success_date?: string }>>({});
-    const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
     const [loading, setLoading] = useState<string | null>(null);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
         try {
-            const raw = window.localStorage.getItem(HIDDEN_RESULTS_STORAGE_KEY);
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object') {
-                    setHiddenIds(parsed);
-                }
-            }
+            window.localStorage.removeItem(HIDDEN_RESULTS_STORAGE_KEY);
         } catch (err) {
-            console.error('Error loading hidden results ids:', err);
+            console.error('Error clearing hidden results ids:', err);
         }
     }, []);
-
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        try {
-            window.localStorage.setItem(HIDDEN_RESULTS_STORAGE_KEY, JSON.stringify(hiddenIds));
-        } catch (err) {
-            console.error('Error saving hidden results ids:', err);
-        }
-    }, [hiddenIds]);
 
     const handleLocalUpdate = (studentId: string, field: string, value: any) => {
         setLocalChanges((prev) => ({
@@ -57,24 +41,11 @@ export default function HamzaResults({ students, examResults, updateResult, sele
         }));
     };
 
-    // ✅ حذف/إخفاء من صفحة HamzaResults فقط بدون المساس بقاعدة البيانات أو باقي الصفحات
-    const handleDeleteWinnerResult = (studentId: string, studentName: string) => {
-        if (!window.confirm(`هل أنت متأكد من إخفاء المترشح "${studentName}" من صفحة النتائج؟`)) return;
-
-        setHiddenIds((prev) => ({ ...prev, [String(studentId)]: true }));
-        setLocalChanges((prev) => {
-            const copy = { ...prev };
-            delete copy[String(studentId)];
-            return copy;
-        });
-    };
-
     return (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6 pb-24 italic text-right" dir="rtl">
 
             {students
                 .filter(student =>
-                    !hiddenIds[String(student.id)] &&
                     (student.exam_date && student.exam_date.trim() !== '') &&
                     (student.agence_id === selectedAgency?.id)
                 )
@@ -128,21 +99,9 @@ export default function HamzaResults({ students, examResults, updateResult, sele
                                     </div>
                                 </div>
                                 {isWinner ? (
-                                    <div className="flex items-center gap-2 flex-wrap justify-end">
-                                        <div className="bg-emerald-500 text-white px-5 py-2 rounded-2xl flex items-center gap-2 shadow-lg">
-                                            <span className="text-[11px] font-black italic">نـاجـح نـهـائـيـاً</span>
-                                            <CheckCircle2 size={18} className="animate-pulse" />
-                                        </div>
-                                        <button
-                                            type="button"
-                                            disabled={loading === student.id}
-                                            onClick={() => handleDeleteWinnerResult(student.id, name)}
-                                            className="bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white px-4 py-2 rounded-2xl flex items-center gap-1.5 shadow-lg transition-all active:scale-95 text-[11px] font-black italic cursor-pointer"
-                                            title="حذف المترشح من هذه الصفحة فقط"
-                                        >
-                                            <Trash2 size={15} />
-                                            <span>حذف</span>
-                                        </button>
+                                    <div className="bg-emerald-500 text-white px-5 py-2 rounded-2xl flex items-center gap-2 shadow-lg">
+                                        <span className="text-[11px] font-black italic">نـاجـح نـهـائـيـاً</span>
+                                        <CheckCircle2 size={18} className="animate-pulse" />
                                     </div>
                                 ) : isTotalFailure ? (
                                     <div className="bg-red-500 text-white px-5 py-2 rounded-2xl flex items-center gap-2 shadow-lg">

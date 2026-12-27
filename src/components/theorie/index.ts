@@ -8,6 +8,5 @@ export * from './core/mapStudent';
 
 export { FleetModal } from './fleet/FleetModal';
 export type { FleetVehicleItem } from './fleet/FleetModal';
-export { TheoryStats } from './dashboard/TheoryStats';
 export { StudentFormCard } from './form/StudentFormCard';
 export { buildCandidatePrintHtml } from './prints/CandidatePrintSheet';

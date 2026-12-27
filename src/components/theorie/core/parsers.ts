@@ -77,3 +77,32 @@ export function extractPassedInfoFromExamResult(
     sessionPassedDate: cleanDateIso(card?.sessionPassedDate as string | undefined),
   };
 }
+export function parseHeavyExamData(student: unknown): HeavyExamData {
+  const row = (student || {}) as Record<string, unknown>;
+  const base: HeavyExamData = {
+    theory_date: cleanDateIso(row.exam_date as string | undefined),
+    theory_result: '',
+    theory_result_2: '',
+    practical_date: '',
+    practical_result: '',
+    practical_result_2: '',
+  };
+
+  const notes = String(row.notes || '');
+  const match = EXAM_TAG_RE.exec(notes);
+  if (!match?.[1]) return base;
+
+  try {
+    const parsed = JSON.parse(match[1]) as Record<string, unknown>;
+    return {
+      theory_date: cleanDateIso(String(parsed.theory_date || row.exam_date || '')),
+      theory_result: (parsed.theory_result as HeavyExamData['theory_result']) || '',
+      theory_result_2: (parsed.theory_result_2 as HeavyExamData['theory_result_2']) || '',
+      practical_date: cleanDateIso(String(parsed.practical_date || '')),
+      practical_result: (parsed.practical_result as HeavyExamData['practical_result']) || '',
+      practical_result_2: (parsed.practical_result_2 as HeavyExamData['practical_result_2']) || '',
+    };
+  } catch {
+    return base;
+  }
+}
