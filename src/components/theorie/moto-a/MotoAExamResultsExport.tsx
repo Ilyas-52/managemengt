@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo } from 'react';
-import { Printer } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
 import { ExamResult } from '@/types/dashboard';
+import { supabase } from '@/lib/supabase';
 
 interface MotoAExamResultsButtonProps {
   students: any[];
@@ -18,9 +19,28 @@ const isTazaghineAgency = (name: string, explicitFlag?: boolean): boolean => {
   return norm === 'tazaghine' || String(name || '').includes('تازغين');
 };
 
+const formatYearMonth = (dateInput: Date): string => {
+  const d =
+    dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+      ? dateInput
+      : new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const shiftYearMonth = (ym: string, deltaMonths: number): string => {
+  const [yStr, mStr] = String(ym || '').split('-');
+  const y = Number(yStr) || new Date().getFullYear();
+  const m = (Number(mStr) || new Date().getMonth() + 1) - 1;
+  return formatYearMonth(new Date(y, m + deltaMonths, 1));
+};
+
 const parseStudentExamNotes = (
   student: any
-): Partial<ExamResult> & { exam_date?: string; theory_date?: string; practical_date?: string } => {
+): Partial<ExamResult> & {
+  exam_date?: string;
+  theory_date?: string;
+  practical_date?: string;
+} => {
   if (!student || typeof student.notes !== 'string') return {};
   const match = student.notes.match(/\[EXAM_DATA:({.*?})\]/);
   if (!match) return {};
@@ -43,11 +63,16 @@ const parseStudentExamNotes = (
 const extractExamDateValue = (
   student: any,
   fromTable: any,
-  fromNotes: Partial<ExamResult> & { exam_date?: string; theory_date?: string; practical_date?: string }
+  fromNotes: Partial<ExamResult> & {
+    exam_date?: string;
+    theory_date?: string;
+    practical_date?: string;
+  }
 ): string => {
   const candidate =
     fromTable?.exam_date ||
     fromTable?.examDate ||
+    fromTable?.success_date ||
     fromNotes?.exam_date ||
     fromNotes?.theory_date ||
     fromNotes?.practical_date ||
@@ -72,7 +97,10 @@ const isInSelectedMonthYear = (dateStr: string, targetDate: Date): boolean => {
 
   const parsed = new Date(dateStr);
   if (Number.isNaN(parsed.getTime())) return false;
-  return parsed.getFullYear() === targetDate.getFullYear() && parsed.getMonth() === targetDate.getMonth();
+  return (
+    parsed.getFullYear() === targetDate.getFullYear() &&
+    parsed.getMonth() === targetDate.getMonth()
+  );
 };
 
 export default function MotoAExamResultsButton({
@@ -82,6 +110,14 @@ export default function MotoAExamResultsButton({
   selectedDate,
   isTazaghineManager,
 }: MotoAExamResultsButtonProps) {
+  const [filterMonth, setFilterMonth] = useState<string>(() =>
+    formatYearMonth(selectedDate)
+  );
+
+  useEffect(() => {
+    setFilterMonth(formatYearMonth(selectedDate));
+  }, [selectedDate]);
+
   const isTazaghine = useMemo(
     () => isTazaghineAgency(agenceName, isTazaghineManager),
     [agenceName, isTazaghineManager]
@@ -91,26 +127,70 @@ export default function MotoAExamResultsButton({
     const targetAgencyNorm = String(agenceName || '').trim().toLowerCase();
 
     return (students || []).filter((s) => {
-      const sType = String(s?.license_type || s?.licenseType || '').trim().toUpperCase();
+      const sType = String(s?.license_type || s?.licenseType || '')
+        .trim()
+        .toUpperCase();
       if (sType !== 'A') return false;
 
       if (isTazaghine || !targetAgencyNorm) return true;
 
-      const stAgency = String(s?.agence_name || s?.agenceName || s?.agency || '').trim().toLowerCase();
+      const stAgency = String(
+        s?.agence_name || s?.agenceName || s?.agency || ''
+      )
+        .trim()
+        .toLowerCase();
       return !stAgency || stAgency === targetAgencyNorm;
     });
   }, [students, agenceName, isTazaghine]);
 
-  const handlePrintMotoAResults = () => {
+  const handlePrintMotoAResults = async () => {
+    const [yStr, mStr] = String(filterMonth || formatYearMonth(selectedDate)).split(
+      '-'
+    );
+    const targetYear = Number(yStr) || new Date().getFullYear();
+    const targetMonthIndex = (Number(mStr) || new Date().getMonth() + 1) - 1;
+    const currentDate = new Date(targetYear, targetMonthIndex, 1);
+
+    let candidatesList: any[] = [...motoAStudents];
+    let safeResults: any[] = Array.isArray(examResults) ? [...examResults] : [];
+
+    if (isTazaghine) {
+      const [truckRes, examRes, agenciesRes] = await Promise.all([
+        supabase.from('truck_students').select('*').eq('license_type', 'A'),
+        supabase.from('exam_results').select('*'),
+        supabase.from('agencies').select('id, name'),
+      ]);
+
+      const agencyMap = new Map<string, string>();
+      for (const ag of agenciesRes.data || []) {
+        if (ag?.id) agencyMap.set(String(ag.id), String(ag.name || ''));
+      }
+
+      const allMotoA = (truckRes.data || []).map((row: any) => ({
+        ...row,
+        license_type: 'A',
+        agence_name:
+          row?.agence_name ||
+          agencyMap.get(String(row?.agence_id || '')) ||
+          row?.agency ||
+          '',
+      }));
+
+      candidatesList = [...candidatesList, ...allMotoA];
+      if (Array.isArray(examRes.data) && examRes.data.length > 0) {
+        safeResults = examRes.data;
+      }
+    }
+
     const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
     document.body.appendChild(iframe);
     const printWindow = iframe.contentWindow;
     if (!printWindow) return;
-
-    const currentDate = selectedDate instanceof Date && !Number.isNaN(selectedDate.getTime())
-      ? selectedDate
-      : new Date();
 
     const monthNames = [
       'يناير', 'فبراير', 'مارس', 'أبريل', 'ماي', 'يونيو',
@@ -121,16 +201,17 @@ export default function MotoAExamResultsButton({
 
     const uniqueStudents = Array.from(
       new Map(
-        motoAStudents.map((st, idx) => {
-          const key = st?.id
-            ? String(st.id)
-            : `${String(st?.first_name || '').trim().toLowerCase()}-${String(st?.last_name || '').trim().toLowerCase()}-${idx}`;
+        candidatesList.map((st, idx) => {
+          const fullName = `${String(st?.first_name || '').trim()} ${String(
+            st?.last_name || ''
+          ).trim()}`
+            .replace(/\s+/g, ' ')
+            .toLowerCase();
+          const key = fullName ? `name-${fullName}` : st?.id ? `id-${st.id}` : `row-${idx}`;
           return [key, st];
         })
       ).values()
     );
-
-    const safeResults = Array.isArray(examResults) ? examResults : [];
 
     const rows = uniqueStudents
       .map((student) => {
@@ -139,7 +220,10 @@ export default function MotoAExamResultsButton({
 
         const fromTable =
           safeResults.find((res: any) => {
-            const sameId = student?.id && res?.student_id && String(res.student_id) === String(student.id);
+            const sameId =
+              student?.id &&
+              res?.student_id &&
+              String(res.student_id) === String(student.id);
             const resName = String(res?.student_name || res?.studentName || '')
               .replace(/\s+/g, ' ')
               .trim()
@@ -153,10 +237,22 @@ export default function MotoAExamResultsButton({
         if (!isInSelectedMonthYear(examDateStr, currentDate)) return null;
 
         const r: Partial<ExamResult> = {
-          theory_result: fromTable.theory_result || fromNotes.theory_result || student?.theory_result,
-          theory_result_2: fromTable.theory_result_2 || fromNotes.theory_result_2 || student?.theory_result_2,
-          practical_result: fromTable.practical_result || fromNotes.practical_result || student?.practical_result,
-          practical_result_2: fromTable.practical_result_2 || fromNotes.practical_result_2 || student?.practical_result_2,
+          theory_result:
+            fromTable.theory_result ||
+            fromNotes.theory_result ||
+            student?.theory_result,
+          theory_result_2:
+            fromTable.theory_result_2 ||
+            fromNotes.theory_result_2 ||
+            student?.theory_result_2,
+          practical_result:
+            fromTable.practical_result ||
+            fromNotes.practical_result ||
+            student?.practical_result,
+          practical_result_2:
+            fromTable.practical_result_2 ||
+            fromNotes.practical_result_2 ||
+            student?.practical_result_2,
         };
 
         const studentAgency =
@@ -203,7 +299,9 @@ export default function MotoAExamResultsButton({
               <td class="cell">${passP1 ? '✓' : failP1 ? 'X' : '-'}</td>
               <td class="cell">${passT2 ? '✓' : failT2 ? 'X' : '-'}</td>
               <td class="cell">${passP2 ? '✓' : failP2 ? 'X' : '-'}</td>
-              <td class="status-cell" style="${status === 'راسب نهائياً' ? 'color: red; font-weight: 900;' : ''}">
+              <td class="status-cell" style="${
+                status === 'راسب نهائياً' ? 'color: red; font-weight: 900;' : ''
+              }">
                 ${status}
               </td>
             </tr>
@@ -262,11 +360,16 @@ export default function MotoAExamResultsButton({
             </tr>
           </thead>
           <tbody>
-            ${rows || `<tr><td colspan="7" style="padding: 24px;">لا توجد نتائج امتحانات لصنف (A) في شهر ${currentMonth} ${currentYear}</td></tr>`}
+            ${
+              rows ||
+              `<tr><td colspan="7" style="padding: 24px;">لا توجد نتائج امتحانات لصنف (A) في شهر ${currentMonth} ${currentYear}</td></tr>`
+            }
           </tbody>
         </table>
 
-        <div class="footer">الوكالة الحالية: ${agenceName || 'الوكالة'} - تاريخ الطباعة: ${new Date().toLocaleDateString('ar-MA')}</div>
+        <div class="footer">الوكالة الحالية: ${
+          agenceName || 'الوكالة'
+        } - تاريخ الطباعة: ${new Date().toLocaleDateString('ar-MA')}</div>
 
         <script>
           window.onload = () => {
@@ -289,13 +392,42 @@ export default function MotoAExamResultsButton({
   };
 
   return (
-    <button
-      type="button"
-      onClick={handlePrintMotoAResults}
-      className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
-    >
-      <Printer size={15} />
-      <span>نتائج امتحان (A) — طباعة</span>
-    </button>
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => setFilterMonth((prev) => shiftYearMonth(prev, -1))}
+          title="الشهر السابق"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronRight size={14} />
+        </button>
+        <input
+          type="month"
+          value={filterMonth}
+          onChange={(e) =>
+            setFilterMonth(e.target.value || formatYearMonth(selectedDate))
+          }
+          aria-label="تصفية نتائج الامتحان حسب الشهر والسنة"
+          className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-800 outline-none focus:border-emerald-700"
+        />
+        <button
+          type="button"
+          onClick={() => setFilterMonth((prev) => shiftYearMonth(prev, 1))}
+          title="الشهر التالي"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronLeft size={14} />
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={handlePrintMotoAResults}
+        className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+      >
+        <Printer size={15} />
+        <span>نتائج امتحان (A) — طباعة</span>
+      </button>
+    </div>
   );
 }

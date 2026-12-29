@@ -24,54 +24,75 @@ export default function MedicalTimbreButton({
     monday.setDate(now.getDate() - diffToMonday);
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
-    // 🕒 تحت السطر ديال sunday.setDate(monday.getDate() + 6);
-    const startTime = monday.setHours(0, 0, 0, 0); // هادي ديجا عندك (limitTime)
+
+    const limitTime = monday.setHours(0, 0, 0, 0);
     const endTime = new Date(monday);
     endTime.setDate(monday.getDate() + 6);
     endTime.setHours(23, 59, 59, 999);
-    const limitEnd = endTime.getTime(); // 🚀 هادا هو المسمار الجديد
-
-    const limitTime = monday.setHours(0, 0, 0, 0);
+    const limitEnd = endTime.getTime();
 
     const getArabicMonth = (date: Date) => {
       const months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
       return months[date.getMonth()];
     };
 
-    const weeklyIncomes = students.map(s => {
-      // 🚀 1. حساب المجموع الكلي ديال التمبر (باش نعرفو واش "خالص")
-      const totalTimbreEver =
-        (Number(s.t1_timbre_amount) || 0) + (Number(s.t2_timbre_amount) || 0) +
-        (Number(s.t3_timbre_amount) || 0) + (Number(s.t4_timbre_amount) || 0) +
-        (Number(s.t5_timbre_amount) || 0);
+    const isInWeek = (rawDate: unknown) => {
+      if (!rawDate) return false;
+      const t = new Date(String(rawDate)).getTime();
+      return !Number.isNaN(t) && t >= limitTime && t <= limitEnd;
+    };
 
-      // 🚀 2. حساب شحال خلص "هاد الأسبوع" بـ الضبط (تجميع الدفعات)
+    const weeklyIncomes = students.map(s => {
+      const card = s?.candidate_card && typeof s.candidate_card === 'object' ? s.candidate_card : {};
+      const fees = card?.fees && typeof card.fees === 'object' ? card.fees : {};
+
+      const getTimbre = (n: number) =>
+        Number(fees?.[`t${n}`]?.tb ?? s[`t${n}_timbre_amount`] ?? s[`t${n}_timbre`] ?? 0) || 0;
+
+      const getMedical = (n: number) =>
+        String(fees?.[`t${n}`]?.vm ?? s[`t${n}_medical`] ?? '').trim() ||
+        (s[`t${n}_medical_paid`] ? '100' : '');
+
+      const getDateTs = (n: number) => {
+        const raw = s[`t${n}_date`] || card?.[`t${n}_date`] || s.registration_date;
+        if (!raw) return 0;
+        const t = new Date(String(raw)).getTime();
+        return Number.isNaN(t) ? 0 : t;
+      };
+
+      // 🚀 1. المجموع الكلي ديال التمبر (باش نعرفو واش "خالص")
+      const totalTimbreEver = [1, 2, 3, 4, 5, 6].reduce((sum, n) => sum + getTimbre(n), 0);
+
+      // 🚀 2. حساب شحال خلص "هاد الأسبوع"
       let paidTimbreThisWeek = 0;
       let latestTimbreDate = 0;
 
-      [1, 2, 3, 4, 5].forEach(n => {
-        const d = s[`t${n}_date`] ? new Date(s[`t${n}_date`]).getTime() : 0;
-        if (d >= limitTime && d <= limitEnd) {
-          paidTimbreThisWeek += Number(s[`t${n}_timbre_amount`]) || 0;
-          if (d > latestTimbreDate) latestTimbreDate = d;
-        }
-      });
-
-      // 🚀 3. حساب الفيزيتا (إيلا خلصها فـ أي دفعة هاد الأسبوع)
+      // 🚀 3. حساب الفيزيتا هاد الأسبوع
       let paidMedicalThisWeek = 0;
       let latestMedicalDate = 0;
-      [1, 2, 3, 4, 5].forEach(n => {
-        const d = s[`t${n}_date`] ? new Date(s[`t${n}_date`]).getTime() : 0;
-        if (d >= limitTime && d <= limitEnd && s[`t${n}_medical_paid`]) {
+
+      [1, 2, 3, 4, 5, 6].forEach(n => {
+        const rawDate = s[`t${n}_date`] || card?.[`t${n}_date`] || s.registration_date;
+        const ts = getDateTs(n);
+        if (!isInWeek(rawDate)) return;
+
+        const tb = getTimbre(n);
+        if (tb > 0) {
+          paidTimbreThisWeek += tb;
+          if (ts > latestTimbreDate) latestTimbreDate = ts;
+        }
+
+        const vm = getMedical(n);
+        if (vm) {
           paidMedicalThisWeek = 100;
-          if (d > latestMedicalDate) latestMedicalDate = d;
+          if (ts > latestMedicalDate) latestMedicalDate = ts;
         }
       });
 
       const timbreRest = 700 - totalTimbreEver;
 
       return {
-        fullName: `${s.first_name} ${s.last_name}`,
+        fullName: `${s.first_name || ''} ${s.last_name || ''}`.trim(),
         timbre: paidTimbreThisWeek,
         timbreRest: timbreRest,
         medical: paidMedicalThisWeek,
@@ -89,8 +110,8 @@ export default function MedicalTimbreButton({
       <div style="padding: 20px; font-family: 'Arial', sans-serif; direction: rtl; text-align: right; width: 100%;">
         <h1 style="text-align: center; text-decoration: underline; font-size: 20px; margin-bottom: 5px;">تقرير التمبر والفحص الطبي الأسبوعي - ${agenceName}</h1>
         <p style="text-align: center; color: #1e293b; font-weight: bold; font-size: 13px; margin-bottom: 25px;">
-    الفترة: من الاثنين ${monday.getDate()} إلى الأحد ${sunday.getDate()} ${getArabicMonth(monday)} ${monday.getFullYear()}
-</p>
+          الفترة: من الاثنين ${monday.getDate()} إلى الأحد ${sunday.getDate()} ${getArabicMonth(monday)} ${monday.getFullYear()}
+        </p>
 
         <table style="width: 100%; border-collapse: collapse; border: 2px solid black; font-size: 10px;">
           <thead>
@@ -143,7 +164,6 @@ export default function MedicalTimbreButton({
       jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' }
     };
 
-    // Logic for mobile vs desktop remains same...
     if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
       // @ts-ignore
       html2pdf().from(element).set(opt).toPdf().get('pdf').then((pdf) => {

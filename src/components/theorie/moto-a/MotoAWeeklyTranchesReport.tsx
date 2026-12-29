@@ -1,6 +1,7 @@
 'use client';
 
-import { Printer } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
 
 interface MotoAWeeklyTranchesReportProps {
   students: any[];
@@ -8,25 +9,75 @@ interface MotoAWeeklyTranchesReportProps {
   selectedDate: Date;
 }
 
+const toDateInputValue = (d: Date) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
 export default function MotoAWeeklyTranchesReport({
   students,
   agenceName = '',
   selectedDate,
 }: MotoAWeeklyTranchesReportProps) {
+  const [weekDate, setWeekDate] = useState<Date>(() => selectedDate || new Date());
+
+  useEffect(() => {
+    if (selectedDate instanceof Date && !Number.isNaN(selectedDate.getTime())) {
+      setWeekDate(selectedDate);
+    }
+  }, [selectedDate]);
+
   const getWeekBounds = (dateInput: Date) => {
-    const base = dateInput instanceof Date && !Number.isNaN(dateInput.getTime()) ? dateInput : new Date();
+    const base =
+      dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+        ? dateInput
+        : new Date();
     const day = base.getDay();
     const diffToMonday = day === 0 ? -6 : 1 - day;
-    const start = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMonday, 0, 0, 0, 0);
-    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+    const start = new Date(
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate() + diffToMonday,
+      0,
+      0,
+      0,
+      0
+    );
+    const end = new Date(
+      start.getFullYear(),
+      start.getMonth(),
+      start.getDate() + 6,
+      23,
+      59,
+      59,
+      999
+    );
     return { start, end };
+  };
+
+  const shiftWeek = (deltaDays: number) => {
+    setWeekDate((prev) => {
+      const base =
+        prev instanceof Date && !Number.isNaN(prev.getTime()) ? prev : new Date();
+      return new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays);
+    });
   };
 
   const parseTrancheTimestamp = (rawDate: any): number => {
     if (!rawDate) return 0;
     const match = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (match) {
-      const dt = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
+      const dt = new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        12,
+        0,
+        0,
+        0
+      );
       return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
     }
     const parsed = new Date(rawDate).getTime();
@@ -40,10 +91,12 @@ export default function MotoAWeeklyTranchesReport({
   };
 
   const handlePrintMotoAWeeklyTranches = () => {
-    const { start, end } = getWeekBounds(selectedDate);
+    const { start, end } = getWeekBounds(weekDate);
 
     const motoAStudents = (students || []).filter((s) => {
-      const sType = String(s?.license_type || s?.licenseType || '').trim().toUpperCase();
+      const sType = String(s?.license_type || s?.licenseType || '')
+        .trim()
+        .toUpperCase();
       return sType === 'A';
     });
 
@@ -73,7 +126,13 @@ export default function MotoAWeeklyTranchesReport({
 
       for (let i = 1; i <= 6; i++) {
         const val = Number(st?.[`t${i}`] ?? st?.[`tranche_${i}`] ?? 0) || 0;
-        const tDate = st?.[`t${i}_date`] || st?.[`tranche_${i}_date`] || null;
+        const tDate =
+          st?.[`t${i}_date`] ||
+          st?.[`tranche_${i}_date`] ||
+          st?.registration_date ||
+          st?.created_at ||
+          null;
+
         if (val > 0 && isInSelectedWeek(tDate, start, end)) {
           const ts = parseTrancheTimestamp(tDate);
           rows.push({
@@ -90,7 +149,11 @@ export default function MotoAWeeklyTranchesReport({
     const totalAmount = rows.reduce((acc, r) => acc + r.amount, 0);
 
     const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
     document.body.appendChild(iframe);
     const printWindow = iframe.contentWindow;
     if (!printWindow) return;
@@ -177,14 +240,50 @@ export default function MotoAWeeklyTranchesReport({
     }, 3000);
   };
 
+  const { start, end } = getWeekBounds(weekDate);
+
   return (
-    <button
-      type="button"
-      onClick={handlePrintMotoAWeeklyTranches}
-      className="h-11 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
-    >
-      <Printer size={15} />
-      <span>دفعات الأسبوع (A) — طباعة</span>
-    </button>
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => shiftWeek(-7)}
+          title="الأسبوع السابق"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronRight size={14} />
+        </button>
+        <input
+          type="date"
+          value={toDateInputValue(weekDate)}
+          onChange={(e) => {
+            if (!e.target.value) return;
+            const [y, m, d] = e.target.value.split('-').map(Number);
+            setWeekDate(new Date(y, m - 1, d, 12, 0, 0));
+          }}
+          className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-700"
+        />
+        <button
+          type="button"
+          onClick={() => shiftWeek(7)}
+          title="الأسبوع التالي"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <span className="hidden sm:inline px-1.5 text-[11px] font-semibold text-slate-500">
+          {start.toLocaleDateString('fr-FR')} - {end.toLocaleDateString('fr-FR')}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={handlePrintMotoAWeeklyTranches}
+        className="h-11 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+      >
+        <Printer size={15} />
+        <span>دفعات الأسبوع (A) — طباعة</span>
+      </button>
+    </div>
   );
 }

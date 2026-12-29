@@ -11,6 +11,7 @@ import { TheoryRegistersPanel } from '@/components/theorie/TheoryRegistersPanel'
 import { TheoryFleetPanel } from '@/components/theorie/TheoryFleetPanel';
 import MotoAReportsPanel from '@/components/theorie/moto-a/MotoAReportsPanel';
 import HeavyWeeklyTranchesButton from '@/components/theorie/heavyEDC/HeavyWeeklyTranchesButton';
+import PdfButton from '@/components/theorie/prints/trancheButton';
 import CandidateCardPrint from '@/components/theorie/CandidateCardPrint';
 import RegisterBookPrint from '@/components/theorie/RegisterBookPrint';
 import EndTrainingCertPrint from '@/components/theorie/EndTrainingCertPrint';
@@ -20,7 +21,7 @@ import MedicalCertPrint from '@/components/theorie/MedicalCertPrint';
 import MedicalDossierPrint from '@/components/theorie/medical-dossier/MedicalDossierPrint';
 import ExamRequestPrint from '@/components/theorie/ExamRequestPrint';
 import type { FormData as TheoryFormData } from '@/components/theorie/TheorieForm';
-import { generateDetailedExamsPrint } from '@/components/manager/PrintDetailedResults';
+import { generateDetailedExamsPrint } from '@/components/theorie/prints/PrintDetailedResults';
 import type { ExamResult } from '@/types/dashboard';
 import { cleanDateIso, toLocalIsoDate } from '@/components/theorie/core/dates';
 import {
@@ -177,6 +178,7 @@ function hydrateFormFromRow(
   const isTruckRow = isTruckTableLicense(licenseCode);
   const supportsCard = hasCandidateCard(licenseCode);
   const card = supportsCard && s.candidate_card && typeof s.candidate_card === 'object' ? s.candidate_card : {};
+  const cardFees = card?.fees && typeof card.fees === 'object' ? card.fees : {};
 
   const fullName = `${s.first_name || ''} ${s.last_name || ''}`.trim().toLowerCase();
   const matched = examResults.find(
@@ -195,8 +197,26 @@ function hydrateFormFromRow(
 
   const trancheDates: Record<string, string | null> = {};
   for (const n of TRANCHES) {
-    const rawDate = pickStr(s, `t${n}_date`, `tranche_${n}_date`) || pickStr(card, `t${n}_date`);
+    const rawDate =
+      pickStr(s, `t${n}_date`, `tranche_${n}_date`) ||
+      pickStr(cardFees?.[`t${n}`], 'date') ||
+      pickStr(card, `t${n}_date`);
     trancheDates[`t${n}_date`] = rawDate ? toDateOrEmpty(rawDate) : null;
+  }
+
+  const trancheFees: Record<string, any> = {};
+  let detectedTimbreIn = Number(s?.paid_timbre_in ?? s?.paidTimbreIn ?? 0) || 0;
+  let detectedMedicalIn = Number(s?.paid_medical_in ?? s?.paidMedicalIn ?? 0) || 0;
+
+  for (const n of TRANCHES) {
+    const feeEntry = cardFees?.[`t${n}`] || {};
+    const tb = Number(feeEntry?.tb ?? s[`t${n}_timbre_amount`] ?? s[`t${n}_timbre`] ?? 0) || 0;
+    const vm = String(feeEntry?.vm ?? s[`t${n}_medical_paid`] ?? s[`t${n}_medical`] ?? '');
+    trancheFees[`t${n}_timbre`] = tb;
+    trancheFees[`t${n}_medical`] = vm;
+
+    if (!detectedTimbreIn && tb > 0) detectedTimbreIn = n;
+    if (!detectedMedicalIn && vm.trim()) detectedMedicalIn = n;
   }
 
   const sessionPassedVal = passed.sessionPassed || pickStr(s, 'session_passed', 'sessionPassed') || pickStr(card, 'sessionPassed');
@@ -208,6 +228,9 @@ function hydrateFormFromRow(
   return {
     ...base,
     ...trancheDates,
+    ...trancheFees,
+    paidTimbreIn: detectedTimbreIn,
+    paidMedicalIn: detectedMedicalIn,
     id: s.id,
     firstName: s.first_name || '',
     firstNameFr: pickStr(s, 'first_name_fr', 'firstNameFr') || pickStr(card, 'firstNameFr', 'first_name_fr'),
@@ -389,7 +412,68 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         trainingCompleted: Boolean(formData.trainingCompleted),
       });
 
-      const cardPayload = buildCandidateCardPayload(formData, agenceName);
+      const existingStudent = selectedStudentId
+        ? students.find((s) => String(s.id) === String(selectedStudentId))
+        : null;
+      const existingCard =
+        existingStudent?.candidate_card && typeof existingStudent.candidate_card === 'object'
+          ? existingStudent.candidate_card
+          : {};
+      const existingFees =
+        existingCard?.fees && typeof existingCard.fees === 'object'
+          ? existingCard.fees
+          : {};
+
+      const cardPayload = buildCandidateCardPayload(formData, agenceName) || {};
+      const feesPayload = Object.fromEntries(
+        TRANCHES.map((n) => {
+          const prevFee = existingFees?.[`t${n}`] || {};
+          const rawTb = (formData as any)[`t${n}_timbre`];
+          const rawVm = (formData as any)[`t${n}_medical`];
+          const rawDate = (formData as any)[`t${n}_date`];
+
+          const tb =
+            rawTb !== undefined && rawTb !== '' && rawTb !== null
+              ? Number(rawTb) || 0
+              : Number(prevFee?.tb) || 0;
+          const vm =
+            rawVm !== undefined && rawVm !== null
+              ? String(rawVm)
+              : String(prevFee?.vm || '');
+          const tDate =
+            toDateOrEmpty(rawDate) ||
+            existingCard?.[`t${n}_date`] ||
+            prevFee?.date ||
+            null;
+
+          return [
+            `t${n}`,
+            {
+              tb,
+              vm,
+              ...(tDate ? { date: tDate } : {}),
+            },
+          ];
+        })
+      );
+
+      const mergedCandidateCard = {
+        ...existingCard,
+        ...cardPayload,
+        fees: {
+          ...existingFees,
+          ...feesPayload,
+        },
+      };
+
+      const inferredPaidTimbreIn =
+        Number(formData.paidTimbreIn) ||
+        TRANCHES.find((n) => Number(mergedCandidateCard.fees?.[`t${n}`]?.tb) > 0) ||
+        0;
+      const inferredPaidMedicalIn =
+        Number(formData.paidMedicalIn) ||
+        TRANCHES.find((n) => Boolean(String(mergedCandidateCard.fees?.[`t${n}`]?.vm || '').trim())) ||
+        0;
 
       const commonDates = {
         registration_date: toDateOrEmpty(formData.registrationDate) || null,
@@ -406,8 +490,8 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             license_type: licenseCode,
             training_location: licenseCode === 'A' ? 'YOUNESS' : formData.trainingLocation || 'lboubsi',
             total_price: Number(formData.totalPrice),
-            paid_timbre_in: formData.paidTimbreIn || 0,
-            paid_medical_in: formData.paidMedicalIn || 0,
+            paid_timbre_in: inferredPaidTimbreIn,
+            paid_medical_in: inferredPaidMedicalIn,
             t1: Number(formData.t1) || 0,
             t2: Number(formData.t2) || 0,
             t3: Number(formData.t3) || 0,
@@ -415,7 +499,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             t5: Number(formData.t5) || 0,
             t6: Number(formData.t6) || 0,
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
-            ...(licenseCode === 'A' && supportsCard && cardPayload ? { candidate_card: cardPayload } : {}),
+            ...(licenseCode === 'A' || (supportsCard && cardPayload)
+              ? { candidate_card: mergedCandidateCard }
+              : {}),
           }
         : {
             first_name: formData.firstName,
@@ -432,7 +518,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             pratique_note: mergedNotes,
             ...commonDates,
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
-            ...(supportsCard && cardPayload ? { candidate_card: cardPayload } : {}),
+            ...(supportsCard ? { candidate_card: mergedCandidateCard } : {}),
           };
 
       const payload = sanitizeDatesInPayload(rawPayload);
@@ -509,6 +595,15 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     ]);
     await fetchStudents();
   };
+
+  const [printMonthDate, setPrintMonthDate] = useState<Date>(() => selectedDate || new Date());
+
+  const shiftPrintMonth = (deltaMonths: number) => {
+    setPrintMonthDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + deltaMonths, 1));
+  };
+
+  const toMonthInputValue = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
   const activeStudents = useMemo(
     () => students.filter((s) => s.status !== 'archived'),
@@ -770,6 +865,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             selectedDate={selectedDate}
             onOpenResultsModal={() => {
               setSelectedPrintType('B');
+              setPrintMonthDate(selectedDate || new Date());
               setModals((m) => ({ ...m, print: true }));
             }}
           />
@@ -901,42 +997,54 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
           <div className="bg-white rounded-3xl p-6 shadow-2xl w-full max-w-sm space-y-4">
             <div className="flex justify-between items-center">
               <h3 className="text-base font-black flex items-center gap-2">
-                <Printer size={16} /> طباعة النتائج
+                <Printer size={16} /> طباعة الناجحين (Permis B)
               </h3>
               <button type="button" onClick={() => setModals((m) => ({ ...m, print: false }))}>
                 <X size={16} />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {PRINT_TYPES.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setSelectedPrintType(t)}
-                  className={`h-11 rounded-xl border-2 text-sm font-black ${
-                    selectedPrintType === t
-                      ? 'border-[#0F5A3E] bg-emerald-50 text-[#0F5A3E]'
-                      : 'border-slate-100 text-slate-400'
-                  }`}
-                >
-                  Permis {t}
-                </button>
-              ))}
+
+            <div className="flex items-center justify-between gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => shiftPrintMonth(-1)}
+                className="px-2.5 py-1.5 rounded-lg bg-white border text-xs font-black hover:bg-slate-100"
+              >
+                ← السابق
+              </button>
+              <input
+                type="month"
+                value={toMonthInputValue(printMonthDate)}
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  const [y, m] = e.target.value.split('-').map(Number);
+                  setPrintMonthDate(new Date(y, m - 1, 1));
+                }}
+                className="text-xs font-black bg-white border rounded-lg px-2 py-1.5 text-center flex-1"
+              />
+              <button
+                type="button"
+                onClick={() => shiftPrintMonth(1)}
+                className="px-2.5 py-1.5 rounded-lg bg-white border text-xs font-black hover:bg-slate-100"
+              >
+                التالي →
+              </button>
             </div>
+
             <button
               type="button"
               onClick={() => {
                 generateDetailedExamsPrint(
-                  students.filter((s) => (s.license_type || 'B') === selectedPrintType),
+                  students.filter((s) => normalizeLicense(s.license_type) === 'B'),
                   examResults,
                   agenceName,
-                  selectedDate
+                  printMonthDate
                 );
                 setModals((m) => ({ ...m, print: false }));
               }}
               className="w-full bg-[#0F5A3E] text-white h-11 rounded-xl text-sm font-black"
             >
-              تأكيد وطباعة
+              تأكيد وطباعة (Permis B)
             </button>
           </div>
         </div>

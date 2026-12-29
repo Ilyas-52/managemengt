@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Printer } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 interface MotoAMonthlyExamScheduleProps {
@@ -15,6 +15,14 @@ const formatYearMonth = (dateInput: Date): string => {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
+};
+
+const shiftYearMonth = (ym: string, deltaMonths: number): string => {
+  const [yStr, mStr] = String(ym || '').split('-');
+  const y = Number(yStr) || new Date().getFullYear();
+  const m = (Number(mStr) || new Date().getMonth() + 1) - 1;
+  const shifted = new Date(y, m + deltaMonths, 1);
+  return formatYearMonth(shifted);
 };
 
 const extractFirstExamDate = (student: any): string => {
@@ -39,7 +47,7 @@ const parseYearMonthFromDateStr = (rawDate: string): { year: number; monthIndex:
     const year = Number(isoMatch[1]);
     const monthIndex = Number(isoMatch[2]) - 1;
     const day = Number(isoMatch[3]);
-    const dt = new Date(year, monthIndex, day);
+    const dt = new Date(year, monthIndex, day, 12, 0, 0, 0);
     if (!Number.isNaN(dt.getTime()) && monthIndex >= 0 && monthIndex <= 11) {
       return { year, monthIndex, timestamp: dt.getTime() };
     }
@@ -61,7 +69,7 @@ const isTazaghineAgency = (agenceName?: string): boolean => {
 
 export default function MotoAMonthlyExamSchedule({
   students,
-  agenceName = 'Tazaghine',
+  agenceName = '',
   selectedDate,
 }: MotoAMonthlyExamScheduleProps) {
   const [filterMonth, setFilterMonth] = useState<string>(() => formatYearMonth(selectedDate));
@@ -69,6 +77,10 @@ export default function MotoAMonthlyExamSchedule({
   useEffect(() => {
     setFilterMonth(formatYearMonth(selectedDate));
   }, [selectedDate]);
+
+  if (!isTazaghineAgency(agenceName)) {
+    return null;
+  }
 
   const getAgencyOrInstitutionLabel = (student: any): string => {
     const card = student?.candidate_card && typeof student.candidate_card === 'object' ? student.candidate_card : {};
@@ -92,27 +104,23 @@ export default function MotoAMonthlyExamSchedule({
     const targetMonthIndex = (Number(monthStr) || new Date().getMonth() + 1) - 1;
     const reportDate = new Date(targetYear, targetMonthIndex, 1);
 
-    let combinedCandidates: any[] = [...(students || [])];
+    const [truckRes, agenciesRes] = await Promise.all([
+      supabase.from('truck_students').select('*').eq('license_type', 'A'),
+      supabase.from('agencies').select('id, name'),
+    ]);
 
-    // في تازغين نجمع مترشحي صنف A من جميع الوكالات لضمان ظهور مواعيد الوكالات الأخرى مثل بودينار
-    if (isTazaghineAgency(agenceName)) {
-      const [truckRes, agenciesRes] = await Promise.all([
-        supabase.from('truck_students').select('*').eq('license_type', 'A'),
-        supabase.from('agencies').select('id, name'),
-      ]);
-
-      const agencyMap = new Map<string, string>();
-      for (const ag of agenciesRes.data || []) {
-        if (ag?.id) agencyMap.set(String(ag.id), String(ag.name || ''));
-      }
-
-      const allAgenciesMotoA = (truckRes.data || []).map((row: any) => ({
-        ...row,
-        agence_name: row?.agence_name || agencyMap.get(String(row?.agence_id || '')) || row?.agency || '',
-      }));
-
-      combinedCandidates = [...combinedCandidates, ...allAgenciesMotoA];
+    const agencyMap = new Map<string, string>();
+    for (const ag of agenciesRes.data || []) {
+      if (ag?.id) agencyMap.set(String(ag.id), String(ag.name || ''));
     }
+
+    const allAgenciesMotoA = (truckRes.data || []).map((row: any) => ({
+      ...row,
+      license_type: 'A',
+      agence_name: row?.agence_name || agencyMap.get(String(row?.agence_id || '')) || row?.agency || '',
+    }));
+
+    const combinedCandidates = [...(students || []), ...allAgenciesMotoA];
 
     const filteredMotoAExams = combinedCandidates
       .map((s) => {
@@ -144,9 +152,11 @@ export default function MotoAMonthlyExamSchedule({
             .replace(/\s+/g, ' ')
             .trim()
             .toLowerCase();
-          const uniqueKey = st?.id
-            ? `id-${String(st.id)}-${entry.examDateStr}`
-            : `name-${fullName}-${entry.examDateStr}-${idx}`;
+          const uniqueKey = fullName
+            ? `name-${fullName}-${entry.examDateStr}`
+            : st?.id
+              ? `id-${String(st.id)}-${entry.examDateStr}`
+              : `row-${idx}`;
           return [uniqueKey, entry];
         })
       ).values()
@@ -178,7 +188,11 @@ export default function MotoAMonthlyExamSchedule({
         : `<tr><td colspan="3" style="padding: 45px; text-align: center; font-size: 17px;">لا توجد مواعيد مسجلة لصنف الدراجات (A) في هذا الشهر</td></tr>`;
 
     const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
     document.body.appendChild(iframe);
     const printWindow = iframe.contentWindow;
     if (!printWindow) return;
@@ -201,7 +215,7 @@ export default function MotoAMonthlyExamSchedule({
       <body>
         <h1>لائحة مواعيد الامتحانات الشهرية - صنف الدراجات (A)</h1>
         <p class="agency-sub">
-          وكالة التسيير: ${agenceName || 'Tazaghine'} (يشمل كافة الوكالات لصنف A)
+          وكالة التسيير: تازغين (يشمل كافة الوكالات لصنف A)
         </p>
         <p class="month-sub">
           شهر: ${reportDate.toLocaleString('ar-MA', { month: 'long' })} ${targetYear}
@@ -242,13 +256,31 @@ export default function MotoAMonthlyExamSchedule({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <input
-        type="month"
-        value={filterMonth}
-        onChange={(e) => setFilterMonth(e.target.value || formatYearMonth(selectedDate))}
-        aria-label="تصفية مواعيد الامتحان حسب الشهر والسنة"
-        className="h-11 px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 outline-none focus:border-teal-700 focus:bg-white transition-colors"
-      />
+      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => setFilterMonth((prev) => shiftYearMonth(prev, -1))}
+          title="الشهر السابق"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronRight size={14} />
+        </button>
+        <input
+          type="month"
+          value={filterMonth}
+          onChange={(e) => setFilterMonth(e.target.value || formatYearMonth(selectedDate))}
+          aria-label="تصفية مواعيد الامتحان حسب الشهر والسنة"
+          className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-800 outline-none focus:border-teal-700"
+        />
+        <button
+          type="button"
+          onClick={() => setFilterMonth((prev) => shiftYearMonth(prev, 1))}
+          title="الشهر التالي"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronLeft size={14} />
+        </button>
+      </div>
       <button
         type="button"
         onClick={handlePrintMotoAMonthlySchedule}

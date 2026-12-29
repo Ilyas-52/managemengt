@@ -16,12 +16,31 @@ export default function HeavyWeeklyTranchesButton({
   selectedDate,
 }: HeavyWeeklyTranchesButtonProps) {
   const getWeekBounds = (dateInput: Date) => {
-    const base = dateInput instanceof Date && !Number.isNaN(dateInput.getTime()) ? dateInput : new Date();
+    const base =
+      dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+        ? dateInput
+        : new Date();
     const dayOfWeek = base.getDay();
     const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
 
-    const start = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMonday, 0, 0, 0, 0);
-    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+    const start = new Date(
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate() + diffToMonday,
+      0,
+      0,
+      0,
+      0
+    );
+    const end = new Date(
+      start.getFullYear(),
+      start.getMonth(),
+      start.getDate() + 6,
+      23,
+      59,
+      59,
+      999
+    );
 
     return { start, end };
   };
@@ -30,7 +49,15 @@ export default function HeavyWeeklyTranchesButton({
     if (!rawDate) return 0;
     const match = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (match) {
-      const dt = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
+      const dt = new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        12,
+        0,
+        0,
+        0
+      );
       return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
     }
     const parsed = new Date(rawDate).getTime();
@@ -45,21 +72,13 @@ export default function HeavyWeeklyTranchesButton({
 
   const handlePrintHeavyEDCTranches = () => {
     const { start, end } = getWeekBounds(selectedDate);
-    const targetAgency = String(agenceName || '').trim().toLowerCase();
 
+    // 🔒 C / D / E فقط (بلا A وبلا B)
     const filteredStudents = (students || []).filter((s) => {
-      const sType = String(s?.license_type || s?.licenseType || '').trim().toUpperCase();
-      if (!HEAVY_EDC_TYPES.has(sType)) return false;
-
-      if (!targetAgency) return true;
-
-      const studentAgency = String(
-        s?.agence_name || s?.agenceName || s?.agency || agenceName || ''
-      )
+      const sType = String(s?.license_type || s?.licenseType || '')
         .trim()
-        .toLowerCase();
-
-      return !studentAgency || studentAgency === targetAgency;
+        .toUpperCase();
+      return HEAVY_EDC_TYPES.has(sType);
     });
 
     const rows: {
@@ -72,12 +91,18 @@ export default function HeavyWeeklyTranchesButton({
 
     for (const st of filteredStudents) {
       const fullName =
-        `${st?.first_name || st?.firstName || ''} ${st?.last_name || st?.lastName || ''}`.trim() || '-';
-      const licenseType = String(st?.license_type || st?.licenseType || '').trim().toUpperCase() || '-';
+        `${st?.first_name || st?.firstName || ''} ${st?.last_name || st?.lastName || ''}`.trim() ||
+        '-';
+      const licenseType =
+        String(st?.license_type || st?.licenseType || '').trim().toUpperCase() || '-';
 
       for (let i = 1; i <= 6; i++) {
         const amount = Number(st?.[`t${i}`] ?? st?.[`tranche_${i}`] ?? 0) || 0;
-        const tDate = st?.[`t${i}_date`] || st?.[`tranche_${i}_date`] || null;
+        const tDate =
+          st?.[`t${i}_date`] ||
+          st?.[`tranche_${i}_date`] ||
+          st?.registration_date ||
+          null;
 
         if (amount > 0 && isInSelectedWeek(tDate, start, end)) {
           const ts = parseDateTimestamp(tDate);
@@ -95,7 +120,11 @@ export default function HeavyWeeklyTranchesButton({
     const totalAmount = rows.reduce((sum, r) => sum + r.amount, 0);
 
     const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
     document.body.appendChild(iframe);
     const printWindow = iframe.contentWindow;
     if (!printWindow) return;
@@ -103,7 +132,7 @@ export default function HeavyWeeklyTranchesButton({
     printWindow.document.write(`
       <html dir="rtl">
       <head>
-        <title>تقرير الدفعات الأسبوعي - الأوزان الثقيلة (E / D / C)</title>
+        <title>تقرير الدفعات الأسبوعي - الأوزان الثقيلة (C / D / E)</title>
         <style>
           @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
           body { font-family: 'Tajawal', Arial, sans-serif; padding: 32px; background: white; direction: rtl; text-align: center; }
@@ -120,7 +149,7 @@ export default function HeavyWeeklyTranchesButton({
         </style>
       </head>
       <body>
-        <h1>تقرير الدفعات الأسبوعي - الأوزان الثقيلة (E / D / C)</h1>
+        <h1>تقرير الدفعات الأسبوعي - الأوزان الثقيلة (C / D / E)</h1>
         <p class="period">
           الوكالة: ${agenceName || 'الوكالة'} | من ${start.toLocaleDateString('fr-FR')} إلى ${end.toLocaleDateString('fr-FR')}
         </p>
@@ -151,7 +180,7 @@ export default function HeavyWeeklyTranchesButton({
                 `
                     )
                     .join('')
-                : `<tr><td colspan="5" class="center bold" style="padding: 36px;">لا توجد دفعات مؤداة للأوزان الثقيلة (E / D / C) خلال هذا الأسبوع</td></tr>`
+                : `<tr><td colspan="5" class="center bold" style="padding: 36px;">لا توجد دفعات مؤداة للأوزان الثقيلة (C / D / E) خلال هذا الأسبوع</td></tr>`
             }
           </tbody>
           <tfoot>
@@ -190,7 +219,7 @@ export default function HeavyWeeklyTranchesButton({
         className="h-11 px-5 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
       >
         <Printer size={15} />
-        <span>دفعات الأسبوع (E/D/C)</span>
+        <span>دفعات الأسبوع (C/D/E)</span>
       </button>
     </div>
   );

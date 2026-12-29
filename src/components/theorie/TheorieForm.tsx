@@ -336,8 +336,6 @@ export default function TheorieForm({
                                 <option value="D">Permis D</option>
                                 <option value="E">Permis E</option>
                                 <option value="A">Permis A</option>
-                                <option value="A1">Permis A1</option>
-                                <option value="F">Permis F</option>
                             </select>
                         </div>
 
@@ -448,6 +446,7 @@ export default function TheorieForm({
             </div>
 
             {/* الدفعات والرسوم */}
+           {/* الدفعات والرسوم */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-3">
                 <div className="flex items-center justify-between">
                     <h2 className="text-xs font-black text-slate-600">الدفعات والرسوم</h2>
@@ -455,71 +454,94 @@ export default function TheorieForm({
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                    {[1, 2, 3, 4, 5, 6].map((n) => (
-                        <div key={n} className="p-3 rounded-xl border border-slate-200/70 bg-slate-50/50 space-y-2 text-center">
-                            <span className="text-[11px] font-bold text-slate-500">الدفعة {n}</span>
+                    {[1, 2, 3, 4, 5, 6].map((n) => {
+                        const licenseCode = String(formData.licenseType || 'B').toUpperCase();
+                        const usesSelects = licenseCode === 'B' || licenseCode === 'A';
 
-                            <input
-                                type="number"
-                                value={(formData[`t${n}`] as number) || ''}
-                                onChange={handleInputChange(`t${n}`)}
-                                className="w-full h-9 bg-white border border-slate-200 rounded-lg text-center font-black text-xs outline-none focus:border-emerald-500"
-                            />
+                        return (
+                            <div key={n} className="p-3 rounded-xl border border-slate-200/70 bg-slate-50/50 space-y-2 text-center">
+                                <span className="text-[11px] font-bold text-slate-500">الدفعة {n}</span>
 
-                            <DateField
-                                value={formData[`t${n}_date`]}
-                                onChange={setDateField(`t${n}_date`)}
-                                className="w-full h-7 text-[10px] font-bold text-emerald-700 bg-emerald-50 rounded-lg border-none outline-none text-center"
-                            />
+                                <input
+                                    type="number"
+                                    value={(formData[`t${n}`] as number) || ''}
+                                    onChange={handleInputChange(`t${n}`)}
+                                    className="w-full h-9 bg-white border border-slate-200 rounded-lg text-center font-black text-xs outline-none focus:border-emerald-500"
+                                />
 
-                            {formData.licenseType === 'B' ? (
-                                <div className="space-y-1.5">
-                                    <select
-                                        value={formData[`t${n}_timbre`] || 0}
-                                        onChange={(e) => setFormData((prev) => ({ ...prev, [`t${n}_timbre`]: Number(e.target.value) }))}
-                                        className="w-full h-8 rounded-lg text-[10px] font-bold border border-slate-200 bg-white text-center outline-none"
-                                    >
-                                        <option value={0}>Tb: 0</option>
-                                        <option value={700}>700 DH</option>
-                                        <option value={600}>600 DH</option>
-                                        <option value={500}>500 DH</option>
-                                        <option value={400}>400 DH</option>
-                                        <option value={300}>300 DH</option>
-                                        <option value={200}>200 DH</option>
-                                        <option value={100}>100 DH</option>
-                                    </select>
+                                <DateField
+                                    value={formData[`t${n}_date`]}
+                                    onChange={setDateField(`t${n}_date`)}
+                                    className="w-full h-7 text-[10px] font-bold text-emerald-700 bg-emerald-50 rounded-lg border-none outline-none text-center"
+                                />
 
-                                    <select
-                                        value={formData[`t${n}_medical`] || ''}
-                                        onChange={(e) => setFormData((prev) => ({ ...prev, [`t${n}_medical`]: e.target.value }))}
-                                        className="w-full h-8 rounded-lg text-[10px] font-bold border border-slate-200 bg-white text-center outline-none"
-                                    >
-                                        <option value="">Vm: —</option>
-                                        <option value="د. إكرام">د. إكرام</option>
-                                        <option value="د. نبيل">د. نبيل</option>
-                                        <option value="د. جمعة">د. جمعة</option>
-                                    </select>
-                                </div>
-                            ) : (
-                                <div className="flex gap-1">
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormData((prev) => ({ ...prev, paidTimbreIn: prev.paidTimbreIn === n ? 0 : n }))}
-                                        className={`flex-1 h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${formData.paidTimbreIn === n ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-400 border-slate-200'}`}
-                                    >
-                                        Tb
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setFormData((prev) => ({ ...prev, paidMedicalIn: prev.paidMedicalIn === n ? 0 : n }))}
-                                        className={`flex-1 h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${formData.paidMedicalIn === n ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-slate-400 border-slate-200'}`}
-                                    >
-                                        Vm
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    ))}
+                                {usesSelects ? (
+                                    <div className="space-y-1.5">
+                                        <select
+                                            value={Number(formData[`t${n}_timbre`] || 0)}
+                                            onChange={(e) => {
+                                                const val = Number(e.target.value);
+                                                setFormData((prev) => ({
+                                                    ...prev,
+                                                    [`t${n}_timbre`]: val,
+                                                    ...(licenseCode === 'A'
+                                                        ? { paidTimbreIn: val > 0 ? n : (prev.paidTimbreIn === n ? 0 : prev.paidTimbreIn) }
+                                                        : {}),
+                                                }));
+                                            }}
+                                            className="w-full h-8 rounded-lg text-[10px] font-bold border border-slate-200 bg-white text-center outline-none"
+                                        >
+                                            <option value={0}>Tb: 0</option>
+                                            <option value={700}>700 DH</option>
+                                            <option value={600}>600 DH</option>
+                                            <option value={500}>500 DH</option>
+                                            <option value={400}>400 DH</option>
+                                            <option value={300}>300 DH</option>
+                                            <option value={200}>200 DH</option>
+                                            <option value={100}>100 DH</option>
+                                        </select>
+
+                                        <select
+                                            value={String(formData[`t${n}_medical`] || '')}
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                setFormData((prev) => ({
+                                                    ...prev,
+                                                    [`t${n}_medical`]: val,
+                                                    ...(licenseCode === 'A'
+                                                        ? { paidMedicalIn: val ? n : (prev.paidMedicalIn === n ? 0 : prev.paidMedicalIn) }
+                                                        : {}),
+                                                }));
+                                            }}
+                                            className="w-full h-8 rounded-lg text-[10px] font-bold border border-slate-200 bg-white text-center outline-none"
+                                        >
+                                            <option value="">Vm: —</option>
+                                            <option value="د. إكرام">د. إكرام</option>
+                                            <option value="د. نبيل">د. نبيل</option>
+                                            <option value="د. جمعة">د. جمعة</option>
+                                        </select>
+                                    </div>
+                                ) : (
+                                    <div className="flex gap-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => setFormData((prev) => ({ ...prev, paidTimbreIn: prev.paidTimbreIn === n ? 0 : n }))}
+                                            className={`flex-1 h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${formData.paidTimbreIn === n ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-400 border-slate-200'}`}
+                                        >
+                                            Tb
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setFormData((prev) => ({ ...prev, paidMedicalIn: prev.paidMedicalIn === n ? 0 : n }))}
+                                            className={`flex-1 h-7 rounded-lg text-[10px] font-bold border cursor-pointer ${formData.paidMedicalIn === n ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-slate-400 border-slate-200'}`}
+                                        >
+                                            Vm
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
                 </div>
             </div>
 

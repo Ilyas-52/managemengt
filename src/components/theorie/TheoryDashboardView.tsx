@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Archive,
   Award,
@@ -37,6 +38,14 @@ interface TheoryDashboardViewProps {
   onPrintStudentMedical?: (student: StudentRecord) => void;
   onPrintStudentDossier?: (student: StudentRecord) => void;
   onPrintStudentExamRequest?: (student: StudentRecord) => void;
+}
+
+interface OpenMenuState {
+  student: StudentRecord;
+  left: number;
+  top: number;
+  bottom: number;
+  openUp: boolean;
 }
 
 const LICENSE_FILTERS = ['ALL', 'B', 'C', 'D', 'E', 'A'] as const;
@@ -90,21 +99,63 @@ export function TheoryDashboardView({
   const [licenseFilter, setLicenseFilter] = useState<(typeof LICENSE_FILTERS)[number]>('ALL');
   const [monthFilter, setMonthFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [openMenuId, setOpenMenuId] = useState<string | number | null>(null);
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const [openMenu, setOpenMenu] = useState<OpenMenuState | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  const menuPortalRef = useRef<HTMLDivElement | null>(null);
 
   const handleHonorClick = onPrintStudentHonor || onPrintStudentDeclaration;
 
   useEffect(() => {
-    if (openMenuId === null) return;
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!openMenu) return;
+
     const onDocClick = (e: MouseEvent) => {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
-        setOpenMenuId(null);
-      }
+      const target = e.target as HTMLElement;
+      if (menuPortalRef.current?.contains(target)) return;
+      if (target.closest('[data-report-trigger="true"]')) return;
+      setOpenMenu(null);
     };
+
+    const onDismiss = () => setOpenMenu(null);
+
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [openMenuId]);
+    window.addEventListener('scroll', onDismiss, true);
+    window.addEventListener('resize', onDismiss);
+
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('scroll', onDismiss, true);
+      window.removeEventListener('resize', onDismiss);
+    };
+  }, [openMenu]);
+
+  const toggleReportMenu = (student: StudentRecord, e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 224; // w-56
+    const estimatedMenuHeight = 268;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < estimatedMenuHeight && rect.top > 140;
+
+    const left = Math.min(
+      Math.max(12, rect.left),
+      Math.max(12, window.innerWidth - menuWidth - 12)
+    );
+
+    setOpenMenu((prev) => {
+      if (prev && String(prev.student.id) === String(student.id)) return null;
+      return {
+        student,
+        left,
+        top: rect.bottom + 6,
+        bottom: window.innerHeight - rect.top + 6,
+        openUp,
+      };
+    });
+  };
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -173,7 +224,7 @@ export function TheoryDashboardView({
   }, [totalPages]);
 
   return (
-    <div ref={menuContainerRef} className="space-y-5">
+    <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between text-slate-500">
@@ -328,7 +379,7 @@ export function TheoryDashboardView({
                 const result = getStudentResultLabel(st, examResults);
                 const regDate = String(row.registration_date || '').split('T')[0] || '—';
                 const examDate = String(row.exam_date || '').split('T')[0] || '—';
-                const isMenuOpen = openMenuId === st.id;
+                const isMenuOpen = String(openMenu?.student.id) === String(st.id);
 
                 return (
                   <tr key={st.id} className="hover:bg-slate-50/70">
@@ -359,8 +410,8 @@ export function TheoryDashboardView({
                         {result.label}
                       </span>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap overflow-visible">
-                      <div className="relative flex items-center justify-center gap-1.5">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onEditStudent(st)}
@@ -385,7 +436,8 @@ export function TheoryDashboardView({
 
                         <button
                           type="button"
-                          onClick={() => setOpenMenuId((cur) => (cur === st.id ? null : st.id))}
+                          data-report-trigger="true"
+                          onClick={(e) => toggleReportMenu(st, e)}
                           aria-expanded={isMenuOpen}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-800 hover:bg-slate-50 font-black"
                         >
@@ -393,93 +445,6 @@ export function TheoryDashboardView({
                           <span>تقارير</span>
                           <ChevronDown size={13} />
                         </button>
-
-                        {isMenuOpen && (
-                          <div
-                            dir="rtl"
-                            className="absolute left-2 top-full z-40 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-right"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onPrintStudentCert(st);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-emerald-700 hover:bg-emerald-50"
-                            >
-                              <Award size={14} />
-                              <span>شهادة نهاية التكوين</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onPrintStudentCard(st);
-                              }}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-blue-700 hover:bg-blue-50"
-                            >
-                              <CreditCard size={14} />
-                              <span>بطاقة المترشح</span>
-                            </button>
-
-                            {handleHonorClick && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  handleHonorClick(st);
-                                }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-indigo-700 hover:bg-indigo-50"
-                              >
-                                <FileText size={14} />
-                                <span>تصريح بالشرف</span>
-                              </button>
-                            )}
-
-                            {onPrintStudentMedical && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onPrintStudentMedical(st);
-                                }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-rose-700 hover:bg-rose-50"
-                              >
-                                <Stethoscope size={14} />
-                                <span>شهادة طبية (Volet N°1)</span>
-                              </button>
-                            )}
-
-                            {onPrintStudentDossier && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onPrintStudentDossier(st);
-                                }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-slate-800 hover:bg-slate-100"
-                              >
-                                <FileText size={14} />
-                                <span>ملف طبي (4 صفحات)</span>
-                              </button>
-                            )}
-
-                            {onPrintStudentExamRequest && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onPrintStudentExamRequest(st);
-                                }}
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-amber-800 hover:bg-amber-50"
-                              >
-                                <FileText size={14} />
-                                <span>التمبر  </span>
-                              </button>
-                            )}
-                          </div>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -489,6 +454,110 @@ export function TheoryDashboardView({
           </tbody>
         </table>
       </div>
+
+      {mounted &&
+        openMenu &&
+        createPortal(
+          <div
+            ref={menuPortalRef}
+            dir="rtl"
+            style={{
+              position: 'fixed',
+              left: openMenu.left,
+              top: openMenu.openUp ? 'auto' : openMenu.top,
+              bottom: openMenu.openUp ? openMenu.bottom : 'auto',
+              zIndex: 9999,
+            }}
+            className="w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl text-right"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const st = openMenu.student;
+                setOpenMenu(null);
+                onPrintStudentCert(st);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-emerald-700 hover:bg-emerald-50"
+            >
+              <Award size={14} />
+              <span>شهادة نهاية التكوين</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const st = openMenu.student;
+                setOpenMenu(null);
+                onPrintStudentCard(st);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-blue-700 hover:bg-blue-50"
+            >
+              <CreditCard size={14} />
+              <span>بطاقة المترشح</span>
+            </button>
+
+            {handleHonorClick && (
+              <button
+                type="button"
+                onClick={() => {
+                  const st = openMenu.student;
+                  setOpenMenu(null);
+                  handleHonorClick(st);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-indigo-700 hover:bg-indigo-50"
+              >
+                <FileText size={14} />
+                <span>تصريح بالشرف</span>
+              </button>
+            )}
+
+            {onPrintStudentMedical && (
+              <button
+                type="button"
+                onClick={() => {
+                  const st = openMenu.student;
+                  setOpenMenu(null);
+                  onPrintStudentMedical(st);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-rose-700 hover:bg-rose-50"
+              >
+                <Stethoscope size={14} />
+                <span>شهادة طبية (Volet N°1)</span>
+              </button>
+            )}
+
+            {onPrintStudentDossier && (
+              <button
+                type="button"
+                onClick={() => {
+                  const st = openMenu.student;
+                  setOpenMenu(null);
+                  onPrintStudentDossier(st);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-slate-800 hover:bg-slate-100"
+              >
+                <FileText size={14} />
+                <span>ملف طبي (4 صفحات)</span>
+              </button>
+            )}
+
+            {onPrintStudentExamRequest && (
+              <button
+                type="button"
+                onClick={() => {
+                  const st = openMenu.student;
+                  setOpenMenu(null);
+                  onPrintStudentExamRequest(st);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-black text-amber-800 hover:bg-amber-50"
+              >
+                <FileText size={14} />
+                <span>التمبر </span>
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
 
       {totalPages > 1 && (
         <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">

@@ -1,6 +1,7 @@
 'use client';
 
-import { FileText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 
 interface MotoAWeeklyMedicalTimbreReportProps {
   students: any[];
@@ -8,18 +9,62 @@ interface MotoAWeeklyMedicalTimbreReportProps {
   selectedDate: Date;
 }
 
+const toDateInputValue = (d: Date) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const parseMedicalAmount = (raw: unknown): number => {
+  if (raw === null || raw === undefined || raw === false || raw === '') return 0;
+  if (typeof raw === 'number') return raw > 0 ? raw : 0;
+  const str = String(raw).trim().toLowerCase();
+  if (!str || str === '0' || str === 'non' || str === 'no' || str === 'false') return 0;
+  const numeric = Number(str.replace(/[^\d.]/g, ''));
+  if (!Number.isNaN(numeric) && numeric > 0) return numeric;
+  return 100;
+};
+
 export default function MotoAWeeklyMedicalTimbreReport({
   students,
   agenceName = '',
   selectedDate,
 }: MotoAWeeklyMedicalTimbreReportProps) {
+  const [weekDate, setWeekDate] = useState<Date>(() => selectedDate || new Date());
+
+  useEffect(() => {
+    if (selectedDate instanceof Date && !Number.isNaN(selectedDate.getTime())) {
+      setWeekDate(selectedDate);
+    }
+  }, [selectedDate]);
+
   const getWeekBounds = (dateInput: Date) => {
-    const base = dateInput instanceof Date && !Number.isNaN(dateInput.getTime()) ? dateInput : new Date();
+    const base =
+      dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+        ? dateInput
+        : new Date();
     const dayOfWeek = base.getDay();
     const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
 
-    const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() - diffToMonday, 0, 0, 0, 0);
-    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6, 23, 59, 59, 999);
+    const monday = new Date(
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate() - diffToMonday,
+      0,
+      0,
+      0,
+      0
+    );
+    const sunday = new Date(
+      monday.getFullYear(),
+      monday.getMonth(),
+      monday.getDate() + 6,
+      23,
+      59,
+      59,
+      999
+    );
 
     return {
       monday,
@@ -27,6 +72,14 @@ export default function MotoAWeeklyMedicalTimbreReport({
       startTime: monday.getTime(),
       endTime: sunday.getTime(),
     };
+  };
+
+  const shiftWeek = (deltaDays: number) => {
+    setWeekDate((prev) => {
+      const base =
+        prev instanceof Date && !Number.isNaN(prev.getTime()) ? prev : new Date();
+      return new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays);
+    });
   };
 
   const getArabicMonth = (date: Date) => {
@@ -48,11 +101,24 @@ export default function MotoAWeeklyMedicalTimbreReport({
   };
 
   const getTrancheTimestamp = (st: any, index: number): number => {
-    const raw = st?.[`t${index}_date`] || st?.[`tranche_${index}_date`] || null;
+    const raw =
+      st?.[`t${index}_date`] ||
+      st?.[`tranche_${index}_date`] ||
+      st?.candidate_card?.[`t${index}_date`] ||
+      st?.registration_date ||
+      null;
     if (!raw) return 0;
     const match = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (match) {
-      const dt = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0, 0);
+      const dt = new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        12,
+        0,
+        0,
+        0
+      );
       return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
     }
     const parsed = new Date(raw).getTime();
@@ -60,30 +126,27 @@ export default function MotoAWeeklyMedicalTimbreReport({
   };
 
   const handlePrintMotoAMedicalTimbre = () => {
-    const { monday, sunday, startTime, endTime } = getWeekBounds(selectedDate);
+    const { monday, sunday, startTime, endTime } = getWeekBounds(weekDate);
 
     const motoAStudents = (students || []).filter((s) => {
-      const sType = String(s?.license_type || s?.licenseType || '').trim().toUpperCase();
+      const sType = String(s?.license_type || s?.licenseType || '')
+        .trim()
+        .toUpperCase();
       return sType === 'A';
     });
 
     const rows = motoAStudents
       .map((s) => {
-        const fullName = `${s?.first_name || s?.firstName || ''} ${s?.last_name || s?.lastName || ''}`.trim() || '-';
-        const institution =
-          String(
-            s?.training_center ||
-              s?.trainingCenter ||
-              s?.institution_name ||
-              s?.institutionName ||
-              s?.training_location ||
-              s?.agence_name ||
-              agenceName ||
-              '-'
-          ).trim() || '-';
+        const fullName =
+          `${s?.first_name || s?.firstName || ''} ${s?.last_name || s?.lastName || ''}`.trim() ||
+          '-';
 
         const paidTimbreTranche = Number(s?.paidTimbreIn ?? s?.paid_timbre_in ?? 0) || 0;
         const paidMedicalTranche = Number(s?.paidMedicalIn ?? s?.paid_medical_in ?? 0) || 0;
+        const cardFees =
+          s?.candidate_card?.fees && typeof s.candidate_card.fees === 'object'
+            ? s.candidate_card.fees
+            : {};
 
         let totalTimbreEver = 0;
         let paidTimbreThisWeek = 0;
@@ -96,8 +159,16 @@ export default function MotoAWeeklyMedicalTimbreReport({
           const ts = getTrancheTimestamp(s, n);
           const inWeek = ts > 0 && ts >= startTime && ts <= endTime;
 
-          const directTimbre = Number(s?.[`t${n}_timbre_amount`] ?? s?.[`t${n}_timbre`] ?? 0) || 0;
-          const trancheTimbre = directTimbre > 0 ? directTimbre : paidTimbreTranche === n ? 700 : 0;
+          const cardEntry = cardFees?.[`t${n}`] || {};
+          const directTimbre =
+            Number(
+              s?.[`t${n}_timbre_amount`] ??
+                cardEntry?.tb ??
+                s?.[`t${n}_timbre`] ??
+                0
+            ) || 0;
+          const trancheTimbre =
+            directTimbre > 0 ? directTimbre : paidTimbreTranche === n ? 700 : 0;
           totalTimbreEver += trancheTimbre;
 
           if (inWeek && trancheTimbre > 0) {
@@ -105,9 +176,15 @@ export default function MotoAWeeklyMedicalTimbreReport({
             if (ts > latestTimbreDate) latestTimbreDate = ts;
           }
 
-          const hasMedical = Boolean(s?.[`t${n}_medical_paid`] || s?.[`t${n}_medical`] || paidMedicalTranche === n);
-          if (inWeek && hasMedical) {
-            paidMedicalThisWeek = 100;
+          const medicalRaw =
+            s?.[`t${n}_medical_paid`] ??
+            cardEntry?.vm ??
+            s?.[`t${n}_medical`] ??
+            (paidMedicalTranche === n ? 100 : 0);
+          const medicalAmount = parseMedicalAmount(medicalRaw);
+
+          if (inWeek && medicalAmount > 0) {
+            paidMedicalThisWeek += medicalAmount;
             if (ts > latestMedicalDate) latestMedicalDate = ts;
           }
         }
@@ -117,12 +194,17 @@ export default function MotoAWeeklyMedicalTimbreReport({
 
         return {
           fullName,
-          institution,
           timbre: paidTimbreThisWeek,
           timbreRest,
           medical: paidMedicalThisWeek,
-          tDateStr: latestTimbreDate > 0 ? new Date(latestTimbreDate).toLocaleDateString('fr-FR') : '-',
-          mDateStr: latestMedicalDate > 0 ? new Date(latestMedicalDate).toLocaleDateString('fr-FR') : '-',
+          tDateStr:
+            latestTimbreDate > 0
+              ? new Date(latestTimbreDate).toLocaleDateString('fr-FR')
+              : '-',
+          mDateStr:
+            latestMedicalDate > 0
+              ? new Date(latestMedicalDate).toLocaleDateString('fr-FR')
+              : '-',
           totalRow,
         };
       })
@@ -132,7 +214,11 @@ export default function MotoAWeeklyMedicalTimbreReport({
     const totalMedical = rows.reduce((acc, item) => acc + item.medical, 0);
 
     const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
     document.body.appendChild(iframe);
     const printWindow = iframe.contentWindow;
     if (!printWindow) return;
@@ -193,7 +279,7 @@ export default function MotoAWeeklyMedicalTimbreReport({
                   </td>
                   <td class="center">${item.tDateStr}</td>
                   <td class="center bold">${item.medical > 0 ? '✓' : ''}</td>
-                  <td class="center">${item.medical > 0 ? '100 درهم' : '-'}</td>
+                  <td class="center">${item.medical > 0 ? `${item.medical} درهم` : '-'}</td>
                   <td class="center">${item.mDateStr}</td>
                 </tr>
               `
@@ -235,14 +321,50 @@ export default function MotoAWeeklyMedicalTimbreReport({
     }, 3000);
   };
 
+  const { monday, sunday } = getWeekBounds(weekDate);
+
   return (
-    <button
-      type="button"
-      onClick={handlePrintMotoAMedicalTimbre}
-      className="h-11 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
-    >
-      <FileText size={15} />
-      <span>التنبر والفحص الأسبوعي (A) — طباعة</span>
-    </button>
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => shiftWeek(-7)}
+          title="الأسبوع السابق"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronRight size={14} />
+        </button>
+        <input
+          type="date"
+          value={toDateInputValue(weekDate)}
+          onChange={(e) => {
+            if (!e.target.value) return;
+            const [y, m, d] = e.target.value.split('-').map(Number);
+            setWeekDate(new Date(y, m - 1, d, 12, 0, 0));
+          }}
+          className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-700"
+        />
+        <button
+          type="button"
+          onClick={() => shiftWeek(7)}
+          title="الأسبوع التالي"
+          className="h-8 w-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer"
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <span className="hidden sm:inline px-1.5 text-[11px] font-semibold text-slate-500">
+          {monday.toLocaleDateString('fr-FR')} - {sunday.toLocaleDateString('fr-FR')}
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={handlePrintMotoAMedicalTimbre}
+        className="h-11 px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+      >
+        <FileText size={15} />
+        <span>التنبر والفحص الأسبوعي (A) — طباعة</span>
+      </button>
+    </div>
   );
 }
