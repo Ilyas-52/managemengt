@@ -11,7 +11,6 @@ import { TheoryRegistersPanel } from '@/components/theorie/TheoryRegistersPanel'
 import { TheoryFleetPanel } from '@/components/theorie/TheoryFleetPanel';
 import MotoAReportsPanel from '@/components/theorie/moto-a/MotoAReportsPanel';
 import HeavyWeeklyTranchesButton from '@/components/theorie/heavyEDC/HeavyWeeklyTranchesButton';
-import PdfButton from '@/components/theorie/prints/trancheButton';
 import CandidateCardPrint from '@/components/theorie/CandidateCardPrint';
 import RegisterBookPrint from '@/components/theorie/RegisterBookPrint';
 import EndTrainingCertPrint from '@/components/theorie/EndTrainingCertPrint';
@@ -45,8 +44,10 @@ interface TheoryTerminalProps {
 }
 
 const HEAVY_LICENSES = ['C', 'D', 'E'];
-const PRINT_TYPES = ['B', 'C', 'D', 'E', 'A'];
 const TRANCHES = [1, 2, 3, 4, 5, 6] as const;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isUuid = (v: unknown) => UUID_RE.test(String(v || '').trim());
 
 const DATE_KEYS = new Set([
   'registration_date',
@@ -77,6 +78,16 @@ const isTruckTableLicense = (t?: string | null) => {
   const code = normalizeLicense(t);
   return code === 'A' || HEAVY_LICENSES.includes(code);
 };
+
+const resolveStudentTable = (student: any): 'students' | 'truck_students' => {
+  if (student?.source_table === 'students' || student?.source_table === 'truck_students') {
+    return student.source_table;
+  }
+  return isTruckTableLicense(student?.license_type) ? 'truck_students' : 'students';
+};
+
+const isMovedRow = (s: any) =>
+  /\[MOVED_TO:[^\]]+\]/.test(`${s?.notes || ''} ${s?.pratique_note || ''}`);
 
 const hasCandidateCard = (t?: string | null) => {
   const code = normalizeLicense(t);
@@ -175,7 +186,7 @@ function hydrateFormFromRow(
   const base = createEmptyForm(agenceName);
   const contract = parseTrainingContractData(s);
   const licenseCode = normalizeLicense(s.license_type);
-  const isTruckRow = isTruckTableLicense(licenseCode);
+  const isTruckRow = resolveStudentTable(s) === 'truck_students';
   const supportsCard = hasCandidateCard(licenseCode);
   const card = supportsCard && s.candidate_card && typeof s.candidate_card === 'object' ? s.candidate_card : {};
   const cardFees = card?.fees && typeof card.fees === 'object' ? card.fees : {};
@@ -237,12 +248,12 @@ function hydrateFormFromRow(
     lastName: s.last_name || '',
     lastNameFr: pickStr(s, 'last_name_fr', 'lastNameFr') || pickStr(card, 'lastNameFr', 'last_name_fr'),
     totalPrice: s.total_price ?? '',
-    t1: isTruckRow ? s.t1 ?? '' : s.tranche_1 ?? '',
-    t2: isTruckRow ? s.t2 ?? '' : s.tranche_2 ?? '',
-    t3: isTruckRow ? s.t3 ?? '' : s.tranche_3 ?? '',
-    t4: isTruckRow ? s.t4 ?? '' : s.tranche_4 ?? '',
-    t5: isTruckRow ? s.t5 ?? '' : s.tranche_5 ?? '',
-    t6: isTruckRow ? s.t6 ?? '' : s.tranche_6 ?? '',
+    t1: isTruckRow ? (s.t1 ?? s.tranche_1 ?? '') : (s.tranche_1 ?? s.t1 ?? ''),
+    t2: isTruckRow ? (s.t2 ?? s.tranche_2 ?? '') : (s.tranche_2 ?? s.t2 ?? ''),
+    t3: isTruckRow ? (s.t3 ?? s.tranche_3 ?? '') : (s.tranche_3 ?? s.t3 ?? ''),
+    t4: isTruckRow ? (s.t4 ?? s.tranche_4 ?? '') : (s.tranche_4 ?? s.t4 ?? ''),
+    t5: isTruckRow ? (s.t5 ?? s.tranche_5 ?? '') : (s.tranche_5 ?? s.t5 ?? ''),
+    t6: isTruckRow ? (s.t6 ?? s.tranche_6 ?? '') : (s.tranche_6 ?? s.t6 ?? ''),
     registrationDate: toDateOrEmpty(s.registration_date) || toLocalIsoDate(),
     examDate: toDateOrEmpty(s.exam_date),
     exam2Date: toDateOrEmpty(s.exam2_date || card.exam2Date),
@@ -285,6 +296,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const [loading, setLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [students, setStudents] = useState<any[]>([]);
+  const [motoABudgetStudents, setMotoABudgetStudents] = useState<any[]>([]);
   const [tazaghineAStudents, setTazaghineAStudents] = useState<any[]>([]);
   const [examResults, setExamResults] = useState<ExamResult[]>([]);
   const [activeSection, setActiveSection] = useState<TheorySection>('registration');
@@ -295,8 +307,11 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [registerBookCount, setRegisterBookCount] = useState(0);
-  const [selectedPrintType, setSelectedPrintType] = useState('B');
   const [formData, setFormData] = useState<TheoryFormData>(() => createEmptyForm(agenceName));
+
+  const [pendingRestoreStudent, setPendingRestoreStudent] = useState<any | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const [modals, setModals] = useState({
     print: false, card: false, book: false, cert: false, register: false, honor: false, medical: false, dossier: false, examRequest: false,
@@ -305,6 +320,13 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const normAgency = String(agenceName || '').trim().toLowerCase();
   const isTazaghine = normAgency === 'tazaghine' || String(agenceName || '').includes('تازغين');
   const isAzghar = normAgency === 'azghar' || String(agenceName || '').includes('أزغار');
+
+  const showNotice = useCallback((msg: string) => {
+    setActionNotice(msg);
+    window.setTimeout(() => {
+      setActionNotice((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  }, []);
 
   const resetForm = useCallback(() => {
     setSelectedStudentId(null);
@@ -323,56 +345,64 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   );
 
   const fetchStudents = useCallback(async () => {
-    const isBoudinar = normAgency === 'boudinar';
-    const truckQuery = isBoudinar
-      ? supabase.from('truck_students').select('*').order('created_at', { ascending: false })
-      : isTazaghine
-        ? supabase.from('truck_students').select('*').eq('license_type', 'A').order('created_at', { ascending: false })
-        : supabase.from('truck_students').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false });
-
     const examQuery = supabase.from('exam_results').select('*');
 
     const [stRes, truckRes, examRes, agRes] = await Promise.all([
       supabase.from('students').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false }),
-      truckQuery,
+      supabase.from('truck_students').select('*').eq('agence_id', agenceId).order('created_at', { ascending: false }),
       examQuery,
       supabase.from('agencies').select('id, name'),
     ]);
 
     const agencyMap = new Map((agRes.data || []).map((a: any) => [String(a.id), String(a.name)]));
-    const normal = (stRes.data || []).map((s: any) => ({
-      ...s,
-      license_type: s.license_type || 'B',
-      agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || agenceName,
-    }));
-    const heavy = (truckRes.data || []).map((s: any) => ({
-      ...s,
-      license_type: s.license_type || (isTazaghine ? 'A' : 'C'),
-      agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || '',
-    }));
+    const normal = (stRes.data || [])
+      .filter((s: any) => !isMovedRow(s))
+      .map((s: any) => ({
+        ...s,
+        source_table: 'students',
+        license_type: s.license_type || 'B',
+        agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || agenceName,
+      }));
+    const heavy = (truckRes.data || [])
+      .filter((s: any) => !isMovedRow(s))
+      .map((s: any) => ({
+        ...s,
+        source_table: 'truck_students',
+        license_type: s.license_type || (isTazaghine ? 'A' : 'C'),
+        agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || agenceName,
+      }));
 
-    setStudents([...normal, ...heavy].sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()));
+    setStudents(
+      [...normal, ...heavy].sort(
+        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      )
+    );
 
-    if (isAzghar) {
+    if (isTazaghine || isAzghar) {
       const { data: motoAData } = await supabase
         .from('truck_students')
         .select('*')
         .eq('license_type', 'A')
         .order('created_at', { ascending: false });
 
-      setTazaghineAStudents(
-        (motoAData || []).map((s: any) => ({
+      const mappedMotoA = (motoAData || [])
+        .filter((s: any) => !isMovedRow(s))
+        .map((s: any) => ({
           ...s,
+          source_table: 'truck_students',
           license_type: 'A',
           agence_name: s.agence_name || s.agency || agencyMap.get(String(s.agence_id)) || 'تازغين',
-        }))
-      );
+        }));
+
+      setMotoABudgetStudents(mappedMotoA);
+      setTazaghineAStudents(isAzghar ? mappedMotoA : []);
     } else {
+      setMotoABudgetStudents([]);
       setTazaghineAStudents([]);
     }
 
     if (examRes.data) setExamResults(examRes.data as ExamResult[]);
-  }, [agenceId, agenceName, isAzghar, isTazaghine, normAgency]);
+  }, [agenceId, agenceName, isAzghar, isTazaghine]);
 
   useEffect(() => {
     fetchStudents();
@@ -392,10 +422,12 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       setFormData(createEmptyForm(agenceName));
       return;
     }
-    const s = students.find((st) => String(st.id) === String(selectedStudentId));
+    const s =
+      students.find((st) => String(st.id) === String(selectedStudentId)) ||
+      motoABudgetStudents.find((st) => String(st.id) === String(selectedStudentId));
     if (!s || isSubmitting.current) return;
     setFormData(hydrateFormFromRow(s, examResults, agenceName));
-  }, [selectedStudentId, students, examResults, agenceName]);
+  }, [selectedStudentId, students, motoABudgetStudents, examResults, agenceName]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -413,8 +445,31 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       });
 
       const existingStudent = selectedStudentId
-        ? students.find((s) => String(s.id) === String(selectedStudentId))
+        ? students.find((s) => String(s.id) === String(selectedStudentId)) ||
+          motoABudgetStudents.find((s) => String(s.id) === String(selectedStudentId))
         : null;
+
+      if (existingStudent && ((existingStudent as any).isReadOnlyForeign || String(existingStudent.agence_id) !== String(agenceId))) {
+        throw new Error(`هذا الملف تابع لوكالة ${(existingStudent as any).agence_name || 'أخرى'} وهو للعرض فقط.`);
+      }
+
+      const previousTable = existingStudent ? resolveStudentTable(existingStudent) : null;
+      const isTableSwitch = Boolean(selectedStudentId && previousTable && previousTable !== table);
+      const isSwitchingToTruck = previousTable === 'students' && table === 'truck_students';
+
+      const sourceTranches = TRANCHES.map((n) => {
+        const formVal = (formData as any)[`t${n}`];
+        if (formVal !== '' && formVal !== undefined && formVal !== null) {
+          return Number(formVal) || 0;
+        }
+        if (existingStudent) {
+          return isSwitchingToTruck
+            ? Number(existingStudent[`tranche_${n}`] ?? existingStudent[`t${n}`] ?? 0) || 0
+            : Number(existingStudent[`t${n}`] ?? existingStudent[`tranche_${n}`] ?? 0) || 0;
+        }
+        return 0;
+      });
+
       const existingCard =
         existingStudent?.candidate_card && typeof existingStudent.candidate_card === 'object'
           ? existingStudent.candidate_card
@@ -492,12 +547,12 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             total_price: Number(formData.totalPrice),
             paid_timbre_in: inferredPaidTimbreIn,
             paid_medical_in: inferredPaidMedicalIn,
-            t1: Number(formData.t1) || 0,
-            t2: Number(formData.t2) || 0,
-            t3: Number(formData.t3) || 0,
-            t4: Number(formData.t4) || 0,
-            t5: Number(formData.t5) || 0,
-            t6: Number(formData.t6) || 0,
+            t1: sourceTranches[0],
+            t2: sourceTranches[1],
+            t3: sourceTranches[2],
+            t4: sourceTranches[3],
+            t5: sourceTranches[4],
+            t6: sourceTranches[5],
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
             ...(licenseCode === 'A' || (supportsCard && cardPayload)
               ? { candidate_card: mergedCandidateCard }
@@ -509,12 +564,12 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             agence_id: agenceId,
             agency: agenceName,
             total_price: Number(formData.totalPrice),
-            tranche_1: Number(formData.t1) || 0,
-            tranche_2: Number(formData.t2) || 0,
-            tranche_3: Number(formData.t3) || 0,
-            tranche_4: Number(formData.t4) || 0,
-            tranche_5: Number(formData.t5) || 0,
-            tranche_6: Number(formData.t6) || 0,
+            tranche_1: sourceTranches[0],
+            tranche_2: sourceTranches[1],
+            tranche_3: sourceTranches[2],
+            tranche_4: sourceTranches[3],
+            tranche_5: sourceTranches[4],
+            tranche_6: sourceTranches[5],
             pratique_note: mergedNotes,
             ...commonDates,
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
@@ -523,9 +578,67 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
       const payload = sanitizeDatesInPayload(rawPayload);
 
-      const op = selectedStudentId
-        ? await supabase.from(table).update(payload).eq('id', selectedStudentId).select('*').maybeSingle()
-        : await supabase.from(table).insert([payload]).select('*').maybeSingle();
+      let op;
+      if (!selectedStudentId) {
+        op = await supabase.from(table).insert([payload]).select('*').maybeSingle();
+      } else if (isTableSwitch) {
+        const insertPayload = { ...payload };
+        delete insertPayload.id;
+
+        op = await supabase.from(table).insert([insertPayload]).select('*').maybeSingle();
+        if (!op.error && previousTable) {
+          const movedTag = `[MOVED_TO:${table}:${op.data?.id || ''}]`;
+          const oldNotesCol = previousTable === 'students' ? 'pratique_note' : 'notes';
+          const oldTrancheReset =
+            previousTable === 'students'
+              ? {
+                  tranche_1: 0,
+                  tranche_2: 0,
+                  tranche_3: 0,
+                  tranche_4: 0,
+                  tranche_5: 0,
+                  tranche_6: 0,
+                }
+              : {
+                  t1: 0,
+                  t2: 0,
+                  t3: 0,
+                  t4: 0,
+                  t5: 0,
+                  t6: 0,
+                };
+
+          await supabase
+            .from(previousTable)
+            .update({
+              status: 'archived',
+              ...oldTrancheReset,
+              [oldNotesCol]: `${String(existingStudent?.[oldNotesCol] || '')} ${movedTag}`.trim(),
+            })
+            .eq('id', selectedStudentId);
+
+          const { error: deleteErr } = await supabase
+            .from(previousTable)
+            .delete()
+            .eq('id', selectedStudentId);
+
+          if (deleteErr) {
+            console.warn('Could not delete old moved row (check RLS policy):', deleteErr.message);
+          }
+
+          if (op.data?.id) {
+            await supabase
+              .from('exam_results')
+              .update({ student_id: String(op.data.id) })
+              .eq('student_id', String(selectedStudentId));
+          }
+        }
+      } else {
+        if (table === 'students' && !isUuid(selectedStudentId)) {
+          throw new Error('معرف الملف غير صالح لجدول B. عاود فتح الملف من الجدول.');
+        }
+        op = await supabase.from(table).update(payload).eq('id', selectedStudentId).select('*').maybeSingle();
+      }
 
       if (op.error) throw op.error;
 
@@ -533,7 +646,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       resetForm();
       setRegistrationTab('active');
       setViewMode('dashboard');
-      alert('تمت العملية بنجاح! ✅');
+      showNotice('تم حفظ الملف ونقل الأشطر بنجاح ✅');
     } catch (err: any) {
       alert('خطأ: ' + err.message);
     } finally {
@@ -544,30 +657,76 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
   const handleArchiveStudent = async (student: any) => {
     if (!student?.id) return;
-    const table = isTruckTableLicense(student.license_type) ? 'truck_students' : 'students';
-    const { error } = await supabase.from(table).update({ status: 'archived' }).eq('id', student.id);
-    if (error) {
-      alert('خطأ في الأرشفة: ' + error.message);
+    if (student?.isReadOnlyForeign || String(student?.agence_id) !== String(agenceId)) {
+      alert(`هذا الملف تابع لوكالة ${student?.agence_name || 'أخرى'} وهو للعرض فقط.`);
       return;
     }
+
+    const primaryTable = resolveStudentTable(student);
+    const secondaryTable = primaryTable === 'students' ? 'truck_students' : 'students';
+
+    const { error } = await supabase
+      .from(primaryTable)
+      .update({ status: 'archived' })
+      .eq('id', student.id);
+
+    if (error) {
+      const { error: fallbackError } = await supabase
+        .from(secondaryTable)
+        .update({ status: 'archived' })
+        .eq('id', student.id);
+
+      if (fallbackError) {
+        alert('خطأ في الأرشفة: ' + error.message);
+        return;
+      }
+    }
+
     await fetchStudents();
+    showNotice(`تم أرشفة ملف ${student.first_name || ''} ${student.last_name || ''} في الأرشيف ✅`);
   };
 
-  const handleRestoreStudent = async (student: any) => {
-    if (!student?.id) return;
-    const table = isTruckTableLicense(student.license_type) ? 'truck_students' : 'students';
-    const { error } = await supabase.from(table).update({ status: 'active' }).eq('id', student.id);
-    if (error) {
-      alert('خطأ في الاسترجاع: ' + error.message);
-      return;
-    }
-    await fetchStudents();
-  };
+  const confirmRestoreStudent = useCallback(
+    async (student: any) => {
+      if (!student?.id || restoring) return;
+      setRestoring(true);
+      try {
+        const primaryTable = resolveStudentTable(student);
+        const secondaryTable = primaryTable === 'students' ? 'truck_students' : 'students';
+
+        const { error } = await supabase
+          .from(primaryTable)
+          .update({ status: 'active' })
+          .eq('id', student.id);
+
+        if (error) {
+          const { error: fallbackError } = await supabase
+            .from(secondaryTable)
+            .update({ status: 'active' })
+            .eq('id', student.id);
+
+          if (fallbackError) {
+            alert('خطأ في الاسترجاع: ' + error.message);
+            return;
+          }
+        }
+
+        await fetchStudents();
+        showNotice(`تم استرجاع ملف ${student.first_name || ''} ${student.last_name || ''} إلى النشطين ✅`);
+      } finally {
+        setRestoring(false);
+        setPendingRestoreStudent(null);
+      }
+    },
+    [restoring, fetchStudents, showNotice]
+  );
 
   const handleSaveStudentExam = async (studentId: string, data: HeavyExamData) => {
     const target = students.find((s) => String(s.id) === String(studentId));
     if (!target) return;
-    const table = isTruckTableLicense(target.license_type) ? 'truck_students' : 'students';
+    const table = resolveStudentTable(target);
+    if (table === 'students' && !isUuid(studentId)) return;
+
     await supabase
       .from(table)
       .update({
@@ -605,21 +764,55 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const toMonthInputValue = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
+  const ownAgencyStudents = useMemo(
+    () => students.filter((s) => String(s.agence_id) === String(agenceId) && !isMovedRow(s)),
+    [students, agenceId]
+  );
+
+  const dashboardStudents = useMemo(() => {
+    if (!isTazaghine || motoABudgetStudents.length === 0) return ownAgencyStudents;
+
+    const map = new Map<string, any>();
+    for (const s of ownAgencyStudents) {
+      map.set(`${resolveStudentTable(s)}-${s.id}`, { ...s, isReadOnlyForeign: false });
+    }
+    for (const s of motoABudgetStudents) {
+      if (isMovedRow(s)) continue;
+      const key = `truck_students-${s.id}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          ...s,
+          source_table: 'truck_students',
+          license_type: 'A',
+          isReadOnlyForeign: String(s.agence_id) !== String(agenceId),
+        });
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
+  }, [ownAgencyStudents, motoABudgetStudents, isTazaghine, agenceId]);
+
   const activeStudents = useMemo(
-    () => students.filter((s) => s.status !== 'archived'),
-    [students]
+    () => ownAgencyStudents.filter((s) => s.status !== 'archived'),
+    [ownAgencyStudents]
+  );
+
+  const activeDashboardStudents = useMemo(
+    () => dashboardStudents.filter((s) => s.status !== 'archived'),
+    [dashboardStudents]
   );
 
   const archivedStudents = useMemo(
     () =>
-      students
+      ownAgencyStudents
         .filter((s) => s.status === 'archived')
         .filter((s) => {
           if (!archiveSearch.trim()) return true;
           const q = archiveSearch.trim().toLowerCase();
           return `${s.first_name || ''} ${s.last_name || ''} ${s.license_type || ''}`.toLowerCase().includes(q);
         }),
-    [students, archiveSearch]
+    [ownAgencyStudents, archiveSearch]
   );
 
   const filteredHeavyStudents = useMemo(
@@ -632,18 +825,19 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   );
 
   const registerStudents = useMemo(() => {
-    if (!isAzghar || tazaghineAStudents.length === 0) return students;
-    const seen = new Set(students.map((s) => `${s.id}-${String(s.license_type || '').toUpperCase()}`));
-    const merged = [...students];
+    if (!isAzghar || tazaghineAStudents.length === 0) return ownAgencyStudents;
+    const seen = new Set(ownAgencyStudents.map((s) => `${resolveStudentTable(s)}-${s.id}`));
+    const merged = [...ownAgencyStudents];
     for (const s of tazaghineAStudents) {
-      const key = `${s.id}-${String(s.license_type || '').toUpperCase()}`;
+      if (isMovedRow(s)) continue;
+      const key = `truck_students-${s.id}`;
       if (!seen.has(key)) {
         seen.add(key);
         merged.push(s);
       }
     }
     return merged;
-  }, [students, tazaghineAStudents, isAzghar]);
+  }, [ownAgencyStudents, tazaghineAStudents, isAzghar]);
 
   const openStudentModal = (student: any, modalKey: 'card' | 'cert' | 'honor' | 'medical' | 'dossier' | 'examRequest') => {
     setSelectedStudentId(String(student.id));
@@ -679,6 +873,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
           />
         )}
       </header>
+
       <TheoryNavDrawer
         isOpen={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -710,7 +905,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    المترشحون النشطون ({activeStudents.length})
+                    المترشحون النشطون ({activeDashboardStudents.length})
                   </button>
                   <button
                     type="button"
@@ -731,10 +926,14 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             {viewMode === 'dashboard' ? (
               registrationTab === 'active' ? (
                 <TheoryDashboardView
-                  students={activeStudents}
+                  students={activeDashboardStudents}
                   examResults={examResults}
                   onNewStudent={() => jumpToRegistrationForm(true)}
                   onEditStudent={(st) => {
+                    if ((st as any).isReadOnlyForeign || String(st.agence_id) !== String(agenceId)) {
+                      alert(`هذا الملف تابع لوكالة ${(st as any).agence_name || 'أخرى'} وهو للعرض فقط.`);
+                      return;
+                    }
                     setSelectedStudentId(String(st.id));
                     setViewMode('form');
                   }}
@@ -788,7 +987,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
                           </tr>
                         ) : (
                           archivedStudents.map((st) => (
-                            <tr key={`${st.license_type}-${st.id}`} className="hover:bg-slate-50">
+                            <tr key={`${resolveStudentTable(st)}-${st.id}`} className="hover:bg-slate-50">
                               <td className="py-3 px-3 font-black text-slate-900">
                                 {st.first_name} {st.last_name}
                               </td>
@@ -799,8 +998,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
                                 <div className="flex items-center justify-end gap-2">
                                   <button
                                     type="button"
-                                    onClick={() => handleRestoreStudent(st)}
-                                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 font-black inline-flex items-center gap-1 transition-colors"
+                                    disabled={restoring}
+                                    onClick={() => setPendingRestoreStudent(st)}
+                                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 font-black inline-flex items-center gap-1 transition-colors disabled:opacity-50"
                                   >
                                     <RotateCcw size={13} />
                                     <span>استرجاع</span>
@@ -849,7 +1049,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
                   setFormData={setFormData}
                   handleSubmit={handleSubmit}
                   loading={loading}
-                  students={students}
+                  students={ownAgencyStudents}
                   setSelectedStudentId={setSelectedStudentId}
                   agenceName={agenceName}
                 />
@@ -864,7 +1064,6 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             agenceName={agenceName}
             selectedDate={selectedDate}
             onOpenResultsModal={() => {
-              setSelectedPrintType('B');
               setPrintMonthDate(selectedDate || new Date());
               setModals((m) => ({ ...m, print: true }));
             }}
@@ -888,8 +1087,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
         {activeSection === 'moto_a_reports' && (
           <div className="max-w-6xl mx-auto">
             <MotoAReportsPanel
-              students={students}
+              students={ownAgencyStudents}
               examResults={examResults}
+              agenceId={agenceId}
               agenceName={agenceName}
               selectedDate={selectedDate}
             />
@@ -1035,7 +1235,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
               type="button"
               onClick={() => {
                 generateDetailedExamsPrint(
-                  students.filter((s) => normalizeLicense(s.license_type) === 'B'),
+                  ownAgencyStudents.filter((s) => normalizeLicense(s.license_type) === 'B'),
                   examResults,
                   agenceName,
                   printMonthDate
@@ -1047,6 +1247,54 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
               تأكيد وطباعة (Permis B)
             </button>
           </div>
+        </div>
+      )}
+
+      {pendingRestoreStudent && (
+        <div
+          dir="rtl"
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4 text-right">
+            <div className="flex items-center gap-2 text-emerald-700">
+              <RotateCcw size={20} />
+              <h3 className="text-base font-black">تأكيد استرجاع الملف</h3>
+            </div>
+            <p className="text-xs font-bold leading-relaxed text-slate-600">
+              واش متأكد بغيتي ترجع الملف ديال{' '}
+              <span className="text-slate-900 font-black">
+                {pendingRestoreStudent.first_name} {pendingRestoreStudent.last_name}
+              </span>{' '}
+              للمترشحين النشطين؟
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={restoring}
+                onClick={() => setPendingRestoreStudent(null)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-black text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={restoring}
+                onClick={() => confirmRestoreStudent(pendingRestoreStudent)}
+                className="rounded-xl bg-[#0F5A3E] px-4 py-2 text-xs font-black text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {restoring ? 'جاري الاسترجاع...' : 'نعم، استرجع'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {actionNotice && (
+        <div
+          dir="rtl"
+          className="fixed bottom-5 left-5 z-[10000] rounded-2xl border border-emerald-200 bg-emerald-900 px-4 py-3 text-xs font-black text-white shadow-2xl"
+        >
+          {actionNotice}
         </div>
       )}
     </div>
