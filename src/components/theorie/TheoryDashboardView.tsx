@@ -19,6 +19,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { parseHeavyExamData } from './core/parsers';
 import { calcRemainingBalance, extractTranches, isHeavyLicense } from './core/payments';
 import type { StudentRecord } from './core/types';
 import type { ExamResult } from '@/types/dashboard';
@@ -49,28 +50,75 @@ interface OpenMenuState {
 }
 
 const LICENSE_FILTERS = ['ALL', 'B', 'C', 'D', 'E', 'A'] as const;
+const HEAVY_EXAM_CODES = new Set(['A', 'C', 'D', 'E']);
+
+function evaluateExamFields(fields: {
+  theory_result?: string | null;
+  theory_result_2?: string | null;
+  practical_result?: string | null;
+  practical_result_2?: string | null;
+}) {
+  const t1 = String(fields.theory_result || '').trim().toLowerCase();
+  const t2 = String(fields.theory_result_2 || '').trim().toLowerCase();
+  const p1 = String(fields.practical_result || '').trim().toLowerCase();
+  const p2 = String(fields.practical_result_2 || '').trim().toLowerCase();
+
+  const hasAnyValue = Boolean(t1 || t2 || p1 || p2);
+  if (!hasAnyValue) return null;
+
+  const theoryOk = t1 === 'admis' || t2 === 'admis';
+  const practicalOk = p1 === 'admis' || p2 === 'admis';
+  if (theoryOk && practicalOk) {
+    return { status: 'passed' as const, label: 'ناجح' };
+  }
+
+  const theoryEliminated = t1 === 'echoue' && t2 === 'echoue';
+  const practicalEliminated =
+    (theoryOk && p1 === 'echoue' && p2 === 'echoue') ||
+    (t1 === 'echoue' && t2 === 'admis' && p1 === 'echoue');
+  const hasFail = t1 === 'echoue' || t2 === 'echoue' || p1 === 'echoue' || p2 === 'echoue';
+
+  if (theoryEliminated || practicalEliminated || hasFail) {
+    return { status: 'failed' as const, label: 'راسب' };
+  }
+
+  return { status: 'pending' as const, label: 'قيد الانتظار' };
+}
 
 function getStudentResultLabel(student: StudentRecord, examResults: ExamResult[]) {
+  const licenseCode = String(student.license_type || 'B').trim().toUpperCase();
+
+  if (HEAVY_EXAM_CODES.has(licenseCode)) {
+    const parsed = parseHeavyExamData(student as unknown as Record<string, unknown>);
+    const fromNotes = evaluateExamFields(parsed);
+    if (fromNotes && fromNotes.status !== 'pending') {
+      return fromNotes;
+    }
+  }
+
   const fullName = `${student.first_name || ''} ${student.last_name || ''}`.trim().toLowerCase();
   const row = examResults.find((r: any) => {
     if (r?.student_id && String(r.student_id) === String(student.id)) return true;
     return String(r?.student_name || '').trim().toLowerCase() === fullName;
   }) as Record<string, unknown> | undefined;
 
-  if (!row) return { status: 'pending' as const, label: 'قيد الانتظار' };
+  if (!row) {
+    if (HEAVY_EXAM_CODES.has(licenseCode)) {
+      const parsed = parseHeavyExamData(student as unknown as Record<string, unknown>);
+      const fromNotes = evaluateExamFields(parsed);
+      if (fromNotes) return fromNotes;
+    }
+    return { status: 'pending' as const, label: 'قيد الانتظار' };
+  }
 
-  const theoryOk = row.theory_result === 'admis' || row.theory_result_2 === 'admis';
-  const practicalOk = row.practical_result === 'admis' || row.practical_result_2 === 'admis';
-  if (theoryOk && practicalOk) return { status: 'passed' as const, label: 'ناجح' };
+  const fromRow = evaluateExamFields({
+    theory_result: row.theory_result as string | null,
+    theory_result_2: row.theory_result_2 as string | null,
+    practical_result: row.practical_result as string | null,
+    practical_result_2: row.practical_result_2 as string | null,
+  });
 
-  const hasFail =
-    row.theory_result === 'echoue' ||
-    row.theory_result_2 === 'echoue' ||
-    row.practical_result === 'echoue' ||
-    row.practical_result_2 === 'echoue';
-  if (hasFail) return { status: 'failed' as const, label: 'راسب' };
-
-  return { status: 'pending' as const, label: 'قيد الانتظار' };
+  return fromRow || { status: 'pending' as const, label: 'قيد الانتظار' };
 }
 
 function getMonthKey(value: unknown): string {
@@ -276,7 +324,7 @@ export function TheoryDashboardView({
             <CheckCircle2 className="h-4 w-4" />
           </div>
           <p className="mt-2 text-2xl font-black text-emerald-700">{stats.passed}</p>
-          <p className="mt-1 text-xs font-bold text-slate-400"> تطبيقي</p>
+          <p className="mt-1 text-xs font-bold text-slate-400">تطبيقي</p>
         </div>
 
         <div className="rounded-2xl border border-red-200 bg-white p-4">

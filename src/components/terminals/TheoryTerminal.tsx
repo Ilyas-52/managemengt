@@ -44,10 +44,8 @@ interface TheoryTerminalProps {
 }
 
 const HEAVY_LICENSES = ['C', 'D', 'E'];
+const EXAM_LICENSES = ['A', 'C', 'D', 'E'] as const;
 const TRANCHES = [1, 2, 3, 4, 5, 6] as const;
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const isUuid = (v: unknown) => UUID_RE.test(String(v || '').trim());
 
 const DATE_KEYS = new Set([
   'registration_date',
@@ -305,6 +303,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const [archiveSearch, setArchiveSearch] = useState('');
   const [viewMode, setViewMode] = useState<'dashboard' | 'form'>('dashboard');
   const [examSearchTerm, setExamSearchTerm] = useState('');
+  const [examLicenseFilter, setExamLicenseFilter] = useState<'ALL' | 'A' | 'C' | 'D' | 'E'>('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [registerBookCount, setRegisterBookCount] = useState(0);
@@ -715,7 +714,6 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     const target = students.find((s) => String(s.id) === String(studentId));
     if (!target) return;
     const table = resolveStudentTable(target);
-    if (table === 'students' && !isUuid(studentId)) return;
 
     await supabase
       .from(table)
@@ -805,14 +803,24 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     [ownAgencyStudents, archiveSearch]
   );
 
-  const filteredHeavyStudents = useMemo(
-    () =>
-      activeStudents
-        .filter((s) => s.license_type && s.license_type !== 'B' && s.exam_date)
-        .filter((s) => !examSearchTerm || `${s.first_name} ${s.last_name}`.toLowerCase().includes(examSearchTerm.toLowerCase()))
-        .sort((a, b) => new Date(a.exam_date).getTime() - new Date(b.exam_date).getTime()),
-    [activeStudents, examSearchTerm]
-  );
+  const filteredHeavyStudents = useMemo(() => {
+    const q = examSearchTerm.trim().toLowerCase();
+    return activeStudents
+      .filter((s) => {
+        const code = normalizeLicense(s.license_type);
+        if (!EXAM_LICENSES.includes(code as (typeof EXAM_LICENSES)[number])) return false;
+        if (!s.exam_date) return false;
+        if (examLicenseFilter !== 'ALL' && code !== examLicenseFilter) return false;
+        if (!q) return true;
+        return `${s.first_name || ''} ${s.last_name || ''} ${code}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        const da = toDateOrEmpty(a.exam_date);
+        const db = toDateOrEmpty(b.exam_date);
+        if (da !== db) return db.localeCompare(da);
+        return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+      });
+  }, [activeStudents, examSearchTerm, examLicenseFilter]);
 
   const registerStudents = useMemo(() => {
     if (!isAzghar || tazaghineAStudents.length === 0) return ownAgencyStudents;
@@ -1098,8 +1106,13 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
         {activeSection === 'exams' && (
           <div className="max-w-6xl mx-auto bg-white rounded-[32px] p-6 shadow-xl space-y-6">
-            <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-              <h2 className="text-xl font-black text-slate-900">🚛 إدارة امتحانات الوزن الثقيل</h2>
+            <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-4">
+              <div>
+                <h2 className="text-xl font-black text-slate-900">🚛 إدارة امتحانات الأصناف (A / C / D / E)</h2>
+                <p className="text-xs text-slate-500 font-semibold">
+                  ترتيب تنازلي حسب تاريخ الامتحان — العدد: {filteredHeavyStudents.length}
+                </p>
+              </div>
               <div className="relative w-full md:w-80">
                 <Search className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                 <input
@@ -1111,11 +1124,42 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
                 />
               </div>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredHeavyStudents.map((st) => (
-                <StudentExamCard key={st.id} student={st} onSave={handleSaveStudentExam} />
-              ))}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(['ALL', 'A', 'C', 'D', 'E'] as const).map((code) => {
+                const active = examLicenseFilter === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setExamLicenseFilter(code)}
+                    className={`px-4 py-2 rounded-xl text-xs font-black transition-colors ${
+                      active
+                        ? 'bg-[#0F5A3E] text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {code === 'ALL' ? 'الكل' : `صنف ${code}`}
+                  </button>
+                );
+              })}
             </div>
+
+            {filteredHeavyStudents.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-slate-200 py-12 text-center text-xs font-bold text-slate-400">
+                لا يوجد مترشحون مبرمجون للامتحان في هذا الصنف.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredHeavyStudents.map((st) => (
+                  <StudentExamCard
+                    key={`${resolveStudentTable(st)}-${st.id}`}
+                    student={st}
+                    onSave={handleSaveStudentExam}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
