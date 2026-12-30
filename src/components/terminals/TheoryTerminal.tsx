@@ -137,9 +137,16 @@ function createEmptyForm(agenceName: string): TheoryFormData {
 }
 
 function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: string) {
-  if (!hasCandidateCard(data.licenseType)) return null;
   const decl = pickStr(data, 'declarationNumber', 'contractRef', 'trainingCertificateNumber');
   const webRef = pickStr(data, 'webReference', 'dossierNumber', 'nationalRegisterNumber');
+  const trancheDateFields = Object.fromEntries(
+    TRANCHES.map((n) => [`t${n}_date`, toDateOrEmpty((data as any)[`t${n}_date`])])
+  );
+
+  if (!hasCandidateCard(data.licenseType)) {
+    return trancheDateFields;
+  }
+
   return {
     firstNameFr: pickStr(data, 'firstNameFr', 'first_name_fr'),
     lastNameFr: pickStr(data, 'lastNameFr', 'last_name_fr'),
@@ -169,12 +176,7 @@ function buildCandidateCardPayload(data: TheoryFormData, fallbackAgencyName: str
     contractRef: decl,
     sessionPassed: pickStr(data, 'sessionPassed'),
     sessionPassedDate: toDateOrEmpty(data.sessionPassedDate),
-    t1_date: toDateOrEmpty(data.t1_date),
-    t2_date: toDateOrEmpty(data.t2_date),
-    t3_date: toDateOrEmpty(data.t3_date),
-    t4_date: toDateOrEmpty(data.t4_date),
-    t5_date: toDateOrEmpty(data.t5_date),
-    t6_date: toDateOrEmpty(data.t6_date),
+    ...trancheDateFields,
   };
 }
 
@@ -187,8 +189,7 @@ function hydrateFormFromRow(
   const contract = parseTrainingContractData(s);
   const licenseCode = normalizeLicense(s.license_type);
   const isTruckRow = resolveStudentTable(s) === 'truck_students';
-  const supportsCard = hasCandidateCard(licenseCode);
-  const card = supportsCard && s.candidate_card && typeof s.candidate_card === 'object' ? s.candidate_card : {};
+  const card = s.candidate_card && typeof s.candidate_card === 'object' ? s.candidate_card : {};
   const cardFees = card?.fees && typeof card.fees === 'object' ? card.fees : {};
 
   const fullName = `${s.first_name || ''} ${s.last_name || ''}`.trim().toLowerCase();
@@ -422,9 +423,10 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       setFormData(createEmptyForm(agenceName));
       return;
     }
+    const cleanId = String(selectedStudentId).trim();
     const s =
-      students.find((st) => String(st.id) === String(selectedStudentId)) ||
-      motoABudgetStudents.find((st) => String(st.id) === String(selectedStudentId));
+      students.find((st) => String(st.id).trim() === cleanId) ||
+      motoABudgetStudents.find((st) => String(st.id).trim() === cleanId);
     if (!s || isSubmitting.current) return;
     setFormData(hydrateFormFromRow(s, examResults, agenceName));
   }, [selectedStudentId, students, motoABudgetStudents, examResults, agenceName]);
@@ -437,16 +439,17 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     try {
       const licenseCode = normalizeLicense(formData.licenseType);
       const isTruckTable = isTruckTableLicense(licenseCode);
-      const supportsCard = hasCandidateCard(licenseCode);
       const table = isTruckTable ? 'truck_students' : 'students';
       const mergedNotes = serializeTrainingContractData(formData.pratiqueNote || formData.notes || '', {
         contractSigned: Boolean(formData.contractSigned),
         trainingCompleted: Boolean(formData.trainingCompleted),
       });
 
-      const existingStudent = selectedStudentId
-        ? students.find((s) => String(s.id) === String(selectedStudentId)) ||
-          motoABudgetStudents.find((s) => String(s.id) === String(selectedStudentId))
+      const cleanSelectedId = selectedStudentId ? String(selectedStudentId).trim() : '';
+
+      const existingStudent = cleanSelectedId
+        ? students.find((s) => String(s.id).trim() === cleanSelectedId) ||
+          motoABudgetStudents.find((s) => String(s.id).trim() === cleanSelectedId)
         : null;
 
       if (existingStudent && ((existingStudent as any).isReadOnlyForeign || String(existingStudent.agence_id) !== String(agenceId))) {
@@ -454,7 +457,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       }
 
       const previousTable = existingStudent ? resolveStudentTable(existingStudent) : null;
-      const isTableSwitch = Boolean(selectedStudentId && previousTable && previousTable !== table);
+      const isTableSwitch = Boolean(cleanSelectedId && previousTable && previousTable !== table);
       const isSwitchingToTruck = previousTable === 'students' && table === 'truck_students';
 
       const sourceTranches = TRANCHES.map((n) => {
@@ -495,10 +498,16 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             rawVm !== undefined && rawVm !== null
               ? String(rawVm)
               : String(prevFee?.vm || '');
+
+          const formDateIso = toDateOrEmpty(rawDate);
+          const existingRowDateIso =
+            toDateOrEmpty(existingStudent?.[`t${n}_date`]) ||
+            toDateOrEmpty(existingStudent?.[`tranche_${n}_date`]);
           const tDate =
-            toDateOrEmpty(rawDate) ||
-            existingCard?.[`t${n}_date`] ||
-            prevFee?.date ||
+            formDateIso ||
+            existingRowDateIso ||
+            toDateOrEmpty(existingCard?.[`t${n}_date`]) ||
+            toDateOrEmpty(prevFee?.date) ||
             null;
 
           return [
@@ -554,9 +563,7 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             t5: sourceTranches[4],
             t6: sourceTranches[5],
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
-            ...(licenseCode === 'A' || (supportsCard && cardPayload)
-              ? { candidate_card: mergedCandidateCard }
-              : {}),
+            candidate_card: mergedCandidateCard,
           }
         : {
             first_name: formData.firstName,
@@ -573,13 +580,13 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             pratique_note: mergedNotes,
             ...commonDates,
             status: formData.status === 'archived' ? 'active' : formData.status || 'active',
-            ...(supportsCard ? { candidate_card: mergedCandidateCard } : {}),
+            candidate_card: mergedCandidateCard,
           };
 
       const payload = sanitizeDatesInPayload(rawPayload);
 
       let op;
-      if (!selectedStudentId) {
+      if (!cleanSelectedId) {
         op = await supabase.from(table).insert([payload]).select('*').maybeSingle();
       } else if (isTableSwitch) {
         const insertPayload = { ...payload };
@@ -591,22 +598,8 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
           const oldNotesCol = previousTable === 'students' ? 'pratique_note' : 'notes';
           const oldTrancheReset =
             previousTable === 'students'
-              ? {
-                  tranche_1: 0,
-                  tranche_2: 0,
-                  tranche_3: 0,
-                  tranche_4: 0,
-                  tranche_5: 0,
-                  tranche_6: 0,
-                }
-              : {
-                  t1: 0,
-                  t2: 0,
-                  t3: 0,
-                  t4: 0,
-                  t5: 0,
-                  t6: 0,
-                };
+              ? { tranche_1: 0, tranche_2: 0, tranche_3: 0, tranche_4: 0, tranche_5: 0, tranche_6: 0 }
+              : { t1: 0, t2: 0, t3: 0, t4: 0, t5: 0, t6: 0 };
 
           await supabase
             .from(previousTable)
@@ -615,12 +608,12 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
               ...oldTrancheReset,
               [oldNotesCol]: `${String(existingStudent?.[oldNotesCol] || '')} ${movedTag}`.trim(),
             })
-            .eq('id', selectedStudentId);
+            .eq('id', cleanSelectedId);
 
           const { error: deleteErr } = await supabase
             .from(previousTable)
             .delete()
-            .eq('id', selectedStudentId);
+            .eq('id', cleanSelectedId);
 
           if (deleteErr) {
             console.warn('Could not delete old moved row (check RLS policy):', deleteErr.message);
@@ -630,14 +623,11 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
             await supabase
               .from('exam_results')
               .update({ student_id: String(op.data.id) })
-              .eq('student_id', String(selectedStudentId));
+              .eq('student_id', cleanSelectedId);
           }
         }
       } else {
-        if (table === 'students' && !isUuid(selectedStudentId)) {
-          throw new Error('معرف الملف غير صالح لجدول B. عاود فتح الملف من الجدول.');
-        }
-        op = await supabase.from(table).update(payload).eq('id', selectedStudentId).select('*').maybeSingle();
+        op = await supabase.from(table).update(payload).eq('id', cleanSelectedId).select('*').maybeSingle();
       }
 
       if (op.error) throw op.error;
@@ -646,9 +636,9 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
       resetForm();
       setRegistrationTab('active');
       setViewMode('dashboard');
-      showNotice('تم حفظ الملف ونقل الأشطر بنجاح ✅');
+      showNotice('تم حفظ التعديلات بنجاح ✅');
     } catch (err: any) {
-      alert('خطأ: ' + err.message);
+      alert('خطأ: ' + (err?.message || String(err)));
     } finally {
       setLoading(false);
       isSubmitting.current = false;
