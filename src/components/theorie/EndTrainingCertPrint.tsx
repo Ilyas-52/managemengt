@@ -121,11 +121,11 @@ const TAZAGHINE_MOTO_DOC_PROFILE: CertAgencyProfile = {
     address: 'دوار اجراينا تزغين الدريوش',
     email: 'Safihiday15@gmail.com',
     phone: '05.36.37.79.78',
-    legalRepresentative: 'زرياح يونس',
+    legalRepresentative: 'مجيد بوعزاتي',
     category: 'A',
-    instructorName: 'بنيعقوب محمد  ',
-    instructorLicense: '6834',
-    vehiclePlate: '76/أ/10638',
+    instructorName: 'بنيعقوب محمد',
+    instructorLicense: '696',
+    vehiclePlate: '22/أ/12350',
     boxData: {
         firstName: 'مجيد',
         lastName: 'بوعزاتي',
@@ -172,16 +172,6 @@ const resolveCertProfile = (agenceId?: string, pathname?: string): CertAgencyPro
     return BOUDINAR_PROFILE;
 };
 
-const formatDateSlash = (val?: string | null) => {
-    if (!val) return '';
-    const clean = String(val).split('T')[0];
-    const parts = clean.split('-');
-    if (parts.length === 3) {
-        return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-    return clean;
-};
-
 export default function EndTrainingCertPrint({
     isOpen,
     onClose,
@@ -197,23 +187,29 @@ export default function EndTrainingCertPrint({
     if (!isOpen) return null;
 
     const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
-    const profile = resolveCertProfile(agenceId, currentPath);
+    const baseProfile = resolveCertProfile(agenceId, currentPath);
+    const category = String(candidate?.licenseType || baseProfile.category)
+        .trim()
+        .toUpperCase();
+    const isMotoA = category === 'A';
+
+    // فينما كان الصنف A كياخد معطيات تزغين الخاصة بصنف A؛ B كيبقى كما هو
+    const profile: CertAgencyProfile = isMotoA
+        ? TAZAGHINE_MOTO_DOC_PROFILE
+        : baseProfile;
 
     const fullName = candidate
         ? `${candidate.firstName || ''} ${candidate.lastName || ''}`.trim()
         : '';
     const cin = candidate?.cin || '';
     const webRef = (candidate?.webReference || (candidate as any)?.web_reference || '').trim();
-    const honorDeclarationRef = String(
-        candidate?.declarationNumber ||
-        candidate?.contractRef ||
-        candidate?.trainingCertificateNumber ||
-        (candidate as any)?.declaration_number ||
-        ''
+
+    // يبقى فارغاً إذا كان رقم التصريح بالشرف فارغاً
+    const contractDate = String(
+        candidate?.declarationNumber ?? (candidate as any)?.declaration_number ?? ''
     ).trim();
-    const contractDate = honorDeclarationRef || formatDateSlash(candidate?.registrationDate);
+
     const hours = candidate?.theoryHours ?? 20;
-    const category = candidate?.licenseType || profile.category;
 
     const renderCertificate = () => (
         <div
@@ -381,7 +377,7 @@ export default function EndTrainingCertPrint({
                     <p className="pt-1">
                         كما تلقى (تلقت) تكوينه(ها) بواسطة المركبة من صنف{' '}
                         <span className="font-black px-1">{category}</span> المسجلة تحت رقم{' '}
-                        <span className="font-black">{profile.vehiclePlate}</span> في اسم المؤسسة:
+                        <span className="font-black">{profile.vehiclePlate}</span> .
                     </p>
                 </div>
             </div>
