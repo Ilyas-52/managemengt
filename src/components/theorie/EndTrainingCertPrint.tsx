@@ -101,7 +101,7 @@ const AZGHAR_DOC_PROFILE: CertAgencyProfile = {
     category: 'B',
     instructorName: 'الفاهمي الياس',
     instructorLicense: '6943',
-    vehiclePlate: '12904. أ. 76',
+    vehiclePlate: '8633. أ. 76',
     boxData: {
         firstName: 'يوسف',
         lastName: 'بومزعق',
