@@ -8,10 +8,15 @@ interface Props {
   selectedDate: Date; // 🚀 هادا هو الساروت اللي غايخلي البوطون يشوف لقدام ولور
 }
 
+const normalizeLicense = (t: unknown) =>
+  String(t || 'B')
+    .trim()
+    .toUpperCase();
+
 export default function ExamScheduleButton({
   students,
   agenceName = 'Boudinar',
-  selectedDate // 🚀 زيدها هنايا
+  selectedDate, // 🚀 زيدها هنايا
 }: Props) {
   const downloadMonthlyExamReport = async () => {
     const html2pdf = (await import('html2pdf.js')).default;
@@ -20,11 +25,13 @@ export default function ExamScheduleButton({
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
 
-    // 1. الفلترة: كنجيبو غير اللي عندهم امتحان هاد الشهر (نفس الـ Logic ديالك)
-    const monthlyExams = students
-      .filter(s => {
-        if (!s.exam_date) return false;
+    // 1. الفلترة: صنف B فقط + اللي عندهم امتحان هاد الشهر
+    const monthlyExams = (students || [])
+      .filter((s) => {
+        if (normalizeLicense(s?.license_type ?? s?.licenseType) !== 'B') return false;
+        if (!s?.exam_date) return false;
         const examDate = new Date(s.exam_date);
+        if (Number.isNaN(examDate.getTime())) return false;
         return examDate.getMonth() === currentMonth && examDate.getFullYear() === currentYear;
       })
       .sort((a, b) => new Date(a.exam_date).getTime() - new Date(b.exam_date).getTime());
@@ -33,7 +40,7 @@ export default function ExamScheduleButton({
     const element = document.createElement('div');
     element.innerHTML = `
       <div style="padding: 40px; font-family: Arial, sans-serif; direction: rtl; text-align: center; width: 100%;">
-        <h1 style="font-size: 28px; margin-bottom: 5px; color: #000;">لائحة مواعيد الامتحانات - ${agenceName}</h1>
+        <h1 style="font-size: 28px; margin-bottom: 5px; color: #000;">لائحة مواعيد الامتحانات (Permis B) - ${agenceName}</h1>
         <p style="font-size: 18px; margin-bottom: 40px; color: #333;">شهر: ${now.toLocaleString('ar-MA', { month: 'long' })} ${currentYear}</p>
         <table style="width: 100%; border-collapse: collapse; border: 2px solid #000;">
           <thead>
@@ -52,7 +59,7 @@ export default function ExamScheduleButton({
                   ${new Date(item.exam_date).toLocaleDateString('fr-FR')}
                 </td>
               </tr>
-            `).join('') : `<tr><td colspan="2" style="padding: 50px; text-align: center; font-size: 20px;">لا توجد مواعيد مسجلة</td></tr>`}
+            `).join('') : `<tr><td colspan="2" style="padding: 50px; text-align: center; font-size: 20px;">لا توجد مواعيد مسجلة لصنف B</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -60,7 +67,7 @@ export default function ExamScheduleButton({
 
     const opt = {
       margin: 0.2,
-      filename: `examens-${agenceName.toLowerCase()}-${now.getMonth() + 1}-${currentYear}.pdf`,
+      filename: `examens-B-${agenceName.toLowerCase()}-${now.getMonth() + 1}-${currentYear}.pdf`,
       image: { type: 'jpeg', quality: 1 },
       html2canvas: { scale: 3, useCORS: true },
       jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' }
@@ -86,7 +93,7 @@ export default function ExamScheduleButton({
       className="flex items-center gap-2 bg-emerald-600 text-white px-5 py-3 rounded-xl hover:bg-emerald-700 transition-all font-black shadow-lg active:scale-95 group"
     >
       <ClipboardList size={20} className="group-hover:rotate-6 transition-transform" />
-      <span>لائحة مواعيد الامتحانات (شهري)</span>
+      <span>لائحة مواعيد الامتحانات (شهري - B)</span>
     </button>
   );
 }

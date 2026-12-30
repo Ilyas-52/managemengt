@@ -8,6 +8,14 @@ const isSameYearMonth = (rawDate: unknown, targetYear: number, targetMonth: numb
   return d.getFullYear() === targetYear && d.getMonth() === targetMonth;
 };
 
+const isPermisBStudent = (student: any) => {
+  const rawLic = student?.license_type ?? student?.licenseType;
+  if (rawLic !== undefined && rawLic !== null && String(rawLic).trim() !== '') {
+    return String(rawLic).trim().toUpperCase() === 'B';
+  }
+  return student?.source_table !== 'truck_students';
+};
+
 export const generateDetailedExamsPrint = (
   students: any[],
   examResults: any[],
@@ -42,13 +50,8 @@ export const generateDetailedExamsPrint = (
 
   const resultsList = Array.isArray(examResults) ? examResults : [];
 
-  // 🔒 صنف B فقط
-  const bStudents = (students || []).filter((student) => {
-    const lic = String(student?.license_type || student?.licenseType || 'B')
-      .trim()
-      .toUpperCase();
-    return lic === 'B';
-  });
+  // 🔒 صنف B فقط (نفس الـ Logic والتصميم بلا تغيير)
+  const bStudents = (students || []).filter(isPermisBStudent);
 
   const rows = bStudents
     .map((student) => {
