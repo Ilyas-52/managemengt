@@ -9,12 +9,26 @@ interface MotoAWeeklyTranchesReportProps {
   selectedDate: Date;
 }
 
-const toDateInputValue = (d: Date) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+const toIsoDay = (rawDate: any): string => {
+  if (!rawDate) return '';
+  if (rawDate instanceof Date) {
+    if (Number.isNaN(rawDate.getTime())) return '';
+    const y = rawDate.getFullYear();
+    const m = String(rawDate.getMonth() + 1).padStart(2, '0');
+    const d = String(rawDate.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const match = String(rawDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  const dt = new Date(rawDate);
+  if (Number.isNaN(dt.getTime())) return '';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 };
+
+const toDateInputValue = (d: Date) => toIsoDay(d);
 
 export default function MotoAWeeklyTranchesReport({
   students,
@@ -54,7 +68,12 @@ export default function MotoAWeeklyTranchesReport({
       59,
       999
     );
-    return { start, end };
+    return {
+      start,
+      end,
+      startIso: toIsoDay(start),
+      endIso: toIsoDay(end),
+    };
   };
 
   const shiftWeek = (deltaDays: number) => {
@@ -65,33 +84,8 @@ export default function MotoAWeeklyTranchesReport({
     });
   };
 
-  const parseTrancheTimestamp = (rawDate: any): number => {
-    if (!rawDate) return 0;
-    const match = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (match) {
-      const dt = new Date(
-        Number(match[1]),
-        Number(match[2]) - 1,
-        Number(match[3]),
-        12,
-        0,
-        0,
-        0
-      );
-      return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
-    }
-    const parsed = new Date(rawDate).getTime();
-    return Number.isNaN(parsed) ? 0 : parsed;
-  };
-
-  const isInSelectedWeek = (rawDate: any, start: Date, end: Date) => {
-    const ts = parseTrancheTimestamp(rawDate);
-    if (!ts) return false;
-    return ts >= start.getTime() && ts <= end.getTime();
-  };
-
   const handlePrintMotoAWeeklyTranches = () => {
-    const { start, end } = getWeekBounds(weekDate);
+    const { start, end, startIso, endIso } = getWeekBounds(weekDate);
 
     const motoAStudents = (students || []).filter((s) => {
       const sType = String(s?.license_type || s?.licenseType || '')
@@ -106,6 +100,7 @@ export default function MotoAWeeklyTranchesReport({
       trancheLabel: string;
       amount: number;
       dateStr: string;
+      sortIso: string;
     }[] = [];
 
     for (const st of motoAStudents) {
@@ -124,28 +119,38 @@ export default function MotoAWeeklyTranchesReport({
           '-'
       ).trim();
 
+      const card =
+        st?.candidate_card && typeof st.candidate_card === 'object' ? st.candidate_card : {};
+      const fees = card?.fees && typeof card.fees === 'object' ? card.fees : {};
+
       for (let i = 1; i <= 6; i++) {
         const val = Number(st?.[`t${i}`] ?? st?.[`tranche_${i}`] ?? 0) || 0;
-        const tDate =
+        if (val <= 0) continue;
+
+        const rawTrancheDate =
           st?.[`t${i}_date`] ||
           st?.[`tranche_${i}_date`] ||
-          st?.registration_date ||
-          st?.created_at ||
+          fees?.[`t${i}`]?.date ||
+          card?.[`t${i}_date`] ||
           null;
 
-        if (val > 0 && isInSelectedWeek(tDate, start, end)) {
-          const ts = parseTrancheTimestamp(tDate);
-          rows.push({
-            studentName: fullName || '-',
-            institution: inst || '-',
-            trancheLabel: `الدفعة ${i}`,
-            amount: val,
-            dateStr: ts ? new Date(ts).toLocaleDateString('fr-FR') : '-',
-          });
-        }
+        const trancheIso = toIsoDay(rawTrancheDate);
+        if (!trancheIso) continue;
+        if (trancheIso < startIso || trancheIso > endIso) continue;
+
+        const [y, m, d] = trancheIso.split('-');
+        rows.push({
+          studentName: fullName || '-',
+          institution: inst || '-',
+          trancheLabel: `الدفعة ${i}`,
+          amount: val,
+          dateStr: `${d}/${m}/${y}`,
+          sortIso: trancheIso,
+        });
       }
     }
 
+    rows.sort((a, b) => a.sortIso.localeCompare(b.sortIso));
     const totalAmount = rows.reduce((acc, r) => acc + r.amount, 0);
 
     const iframe = document.createElement('iframe');

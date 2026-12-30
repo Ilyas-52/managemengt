@@ -72,15 +72,23 @@ const getArabicMonth = (date: Date) => {
   return months[date.getMonth()];
 };
 
-const parseMedicalAmount = (raw: unknown, paidFlag: unknown): number => {
+const parseMedicalAmount = (raw: unknown, paidFlag: boolean): number => {
+  if (raw === true) return 100;
   if (typeof raw === 'number') {
-    return raw > 0 ? raw : 0;
+    return Number.isFinite(raw) && raw > 0 ? raw : paidFlag ? 100 : 0;
   }
 
   if (typeof raw === 'string') {
     const cleaned = raw.trim().toLowerCase();
-    if (!cleaned || cleaned === '-' || cleaned === '0' || cleaned === 'non' || cleaned === 'no' || cleaned === 'false') {
-      return paidFlag === true ? 100 : 0;
+    if (
+      !cleaned ||
+      cleaned === '-' ||
+      cleaned === '0' ||
+      cleaned === 'non' ||
+      cleaned === 'no' ||
+      cleaned === 'false'
+    ) {
+      return paidFlag ? 100 : 0;
     }
 
     const numericMatch = cleaned.replace(',', '.').match(/(\d+(?:\.\d+)?)/);
@@ -89,22 +97,11 @@ const parseMedicalAmount = (raw: unknown, paidFlag: unknown): number => {
       if (val > 0) return val;
     }
 
-    if (
-      cleaned.includes('✓') ||
-      cleaned.includes('✔') ||
-      cleaned.includes('oui') ||
-      cleaned.includes('yes') ||
-      cleaned.includes('ok') ||
-      cleaned.includes('pay') ||
-      cleaned.includes('خالص') ||
-      cleaned.includes('نعم') ||
-      cleaned === 'true'
-    ) {
-      return 100;
-    }
+    // أي نص مؤكد (بحال إكرام، oui، ✓، vm...) يُعتبر 100 درهم
+    return 100;
   }
 
-  return paidFlag === true ? 100 : 0;
+  return paidFlag ? 100 : 0;
 };
 
 export default function MedicalTimbreButton({
@@ -151,11 +148,20 @@ export default function MedicalTimbreButton({
         return dayIso >= startIso && dayIso <= endIso;
       };
 
-      const weeklyIncomes = students
+      // 🔒 صنف B فقط
+      const bStudents = (students || []).filter((s) => {
+        const code = String(s?.license_type || s?.licenseType || 'B')
+          .trim()
+          .toUpperCase();
+        return code === 'B';
+      });
+
+      const weeklyIncomes = bStudents
         .map((s) => {
           const card =
             s?.candidate_card && typeof s.candidate_card === 'object' ? s.candidate_card : {};
           const fees = card?.fees && typeof card.fees === 'object' ? card.fees : {};
+          const paidMedicalTranche = Number(s?.paid_medical_in ?? s?.paidMedicalIn ?? 0) || 0;
 
           const getTimbre = (n: number) =>
             Number(
@@ -168,7 +174,10 @@ export default function MedicalTimbreButton({
               feeEntry && Object.prototype.hasOwnProperty.call(feeEntry, 'vm')
                 ? feeEntry.vm
                 : s?.[`t${n}_medical`];
-            const paidFlag = s?.[`t${n}_medical_paid`] === true;
+            const paidFlag =
+              s?.[`t${n}_medical_paid`] === true ||
+              feeEntry?.medical_paid === true ||
+              paidMedicalTranche === n;
             return parseMedicalAmount(rawVm, paidFlag);
           };
 
@@ -192,18 +201,22 @@ export default function MedicalTimbreButton({
 
           [1, 2, 3, 4, 5, 6].forEach((n) => {
             const effectiveIso = getEffectiveDateIso(n);
-            if (!effectiveIso || !isInWeek(effectiveIso)) return;
-
             const tb = getTimbre(n);
-            if (tb > 0) {
+            if (tb > 0 && effectiveIso && isInWeek(effectiveIso)) {
               paidTimbreThisWeek += tb;
               if (effectiveIso > latestTimbreIso) latestTimbreIso = effectiveIso;
             }
 
             const vmAmount = getMedicalAmount(n);
-            if (vmAmount > 0) {
+            const medIso =
+              toIsoDay(
+                fees?.[`t${n}`]?.vm_date ??
+                  fees?.[`t${n}`]?.date ??
+                  s?.[`t${n}_medical_date`]
+              ) || effectiveIso;
+            if (vmAmount > 0 && medIso && isInWeek(medIso)) {
               paidMedicalThisWeek += vmAmount;
-              if (effectiveIso > latestMedicalIso) latestMedicalIso = effectiveIso;
+              if (medIso > latestMedicalIso) latestMedicalIso = medIso;
             }
           });
 
@@ -233,7 +246,7 @@ export default function MedicalTimbreButton({
       const element = document.createElement('div');
       element.innerHTML = `
         <div style="padding: 20px; font-family: 'Arial', sans-serif; direction: rtl; text-align: right; width: 100%;">
-          <h1 style="text-align: center; text-decoration: underline; font-size: 20px; margin-bottom: 5px;">تقرير التمبر والفحص الطبي الأسبوعي - ${agenceName}</h1>
+          <h1 style="text-align: center; text-decoration: underline; font-size: 20px; margin-bottom: 5px;">تقرير التمبر والفحص الطبي الأسبوعي (Permis B) - ${agenceName}</h1>
           <p style="text-align: center; color: #1e293b; font-weight: bold; font-size: 13px; margin-bottom: 25px;">
             الفترة: من الاثنين ${monday.getDate()} إلى الأحد ${sunday.getDate()} ${getArabicMonth(sunday)} ${sunday.getFullYear()}
           </p>
@@ -272,7 +285,7 @@ export default function MedicalTimbreButton({
                 `
                       )
                       .join('')
-                  : `<tr><td colspan="7" style="padding: 20px; text-align: center; color: #64748b; font-weight: bold;">لا توجد دفعات تمبر أو فحص طبي خلال هذا الأسبوع.</td></tr>`
+                  : `<tr><td colspan="7" style="padding: 20px; text-align: center; color: #64748b; font-weight: bold;">لا توجد دفعات تمبر أو فحص طبي لصنف B خلال هذا الأسبوع.</td></tr>`
               }
             </tbody>
             <tfoot>
@@ -292,7 +305,7 @@ export default function MedicalTimbreButton({
 
       const opt: Record<string, any> = {
         margin: 0.2,
-        filename: `timbre-medical-${startIso}-to-${endIso}-${agenceName.toLowerCase()}.pdf`,
+        filename: `timbre-medical-B-${startIso}-to-${endIso}-${agenceName.toLowerCase()}.pdf`,
         html2canvas: { scale: 3 },
         jsPDF: { unit: 'in', format: 'a4', orientation: 'portrait' },
       };
@@ -334,7 +347,7 @@ export default function MedicalTimbreButton({
         className="flex items-center gap-2 bg-blue-600 text-white px-5 py-3 rounded-xl hover:bg-blue-700 transition-all font-black shadow-lg"
       >
         <FileText size={20} />
-        <span>تقرير التمبر والفحص (أسبوعي)</span>
+        <span>تقرير التمبر والفحص (أسبوعي - B)</span>
       </button>
 
       {openPicker && (
@@ -346,7 +359,7 @@ export default function MedicalTimbreButton({
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-base font-black text-slate-900">
                 <Calendar size={18} className="text-blue-600" />
-                <span>اختيار أسبوع التمبر والفحص</span>
+                <span>اختيار أسبوع التمبر والفحص (B)</span>
               </h3>
               <button
                 type="button"
