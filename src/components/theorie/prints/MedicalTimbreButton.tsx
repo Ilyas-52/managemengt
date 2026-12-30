@@ -72,6 +72,41 @@ const getArabicMonth = (date: Date) => {
   return months[date.getMonth()];
 };
 
+const parseMedicalAmount = (raw: unknown, paidFlag: unknown): number => {
+  if (typeof raw === 'number') {
+    return raw > 0 ? raw : 0;
+  }
+
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().toLowerCase();
+    if (!cleaned || cleaned === '-' || cleaned === '0' || cleaned === 'non' || cleaned === 'no' || cleaned === 'false') {
+      return paidFlag === true ? 100 : 0;
+    }
+
+    const numericMatch = cleaned.replace(',', '.').match(/(\d+(?:\.\d+)?)/);
+    if (numericMatch) {
+      const val = Number(numericMatch[1]);
+      if (val > 0) return val;
+    }
+
+    if (
+      cleaned.includes('✓') ||
+      cleaned.includes('✔') ||
+      cleaned.includes('oui') ||
+      cleaned.includes('yes') ||
+      cleaned.includes('ok') ||
+      cleaned.includes('pay') ||
+      cleaned.includes('خالص') ||
+      cleaned.includes('نعم') ||
+      cleaned === 'true'
+    ) {
+      return 100;
+    }
+  }
+
+  return paidFlag === true ? 100 : 0;
+};
+
 export default function MedicalTimbreButton({
   students,
   agenceName = 'Boudinar',
@@ -127,9 +162,15 @@ export default function MedicalTimbreButton({
               fees?.[`t${n}`]?.tb ?? s?.[`t${n}_timbre_amount`] ?? s?.[`t${n}_timbre`] ?? 0
             ) || 0;
 
-          const getMedical = (n: number) =>
-            String(fees?.[`t${n}`]?.vm ?? s?.[`t${n}_medical`] ?? '').trim() ||
-            (s?.[`t${n}_medical_paid`] ? '100' : '');
+          const getMedicalAmount = (n: number) => {
+            const feeEntry = fees?.[`t${n}`];
+            const rawVm =
+              feeEntry && Object.prototype.hasOwnProperty.call(feeEntry, 'vm')
+                ? feeEntry.vm
+                : s?.[`t${n}_medical`];
+            const paidFlag = s?.[`t${n}_medical_paid`] === true;
+            return parseMedicalAmount(rawVm, paidFlag);
+          };
 
           const getRawTrancheDate = (n: number) =>
             s?.[`t${n}_date`] ??
@@ -159,9 +200,9 @@ export default function MedicalTimbreButton({
               if (effectiveIso > latestTimbreIso) latestTimbreIso = effectiveIso;
             }
 
-            const vm = getMedical(n);
-            if (vm) {
-              paidMedicalThisWeek = 100;
+            const vmAmount = getMedicalAmount(n);
+            if (vmAmount > 0) {
+              paidMedicalThisWeek += vmAmount;
               if (effectiveIso > latestMedicalIso) latestMedicalIso = effectiveIso;
             }
           });
@@ -225,7 +266,7 @@ export default function MedicalTimbreButton({
                     </td>
                     <td style="border: 1px solid black; text-align: center; font-size: 9px;">${item.tDateStr}</td>
                     <td style="border: 1px solid black; text-align: center; font-weight: bold;">${item.medical > 0 ? '✓' : ''}</td>
-                    <td style="border: 1px solid black; text-align: center;">${item.medical > 0 ? '100 درهم' : '-'}</td>
+                    <td style="border: 1px solid black; text-align: center;">${item.medical > 0 ? item.medical + ' درهم' : '-'}</td>
                     <td style="border: 1px solid black; text-align: center; font-size: 9px;">${item.mDateStr}</td>
                   </tr>
                 `
