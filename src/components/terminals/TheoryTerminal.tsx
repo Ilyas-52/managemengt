@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Archive, Menu, Printer, RotateCcw, Search, X } from 'lucide-react';
+import { Archive, Printer, RotateCcw, Search, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { TheoryNavDrawer, type TheorySection } from '@/components/theorie/TheoryNavDrawer';
+import { TheoryTerminalHeader } from '@/components/theorie/TheoryTerminalHeader';
 import { TheoryDashboardView } from '@/components/theorie/TheoryDashboardView';
 import { TheoryReportsPanel } from '@/components/theorie/TheoryReportsPanel';
 import { TheoryRegistersPanel } from '@/components/theorie/TheoryRegistersPanel';
@@ -29,6 +30,11 @@ import {
   serializeHeavyExamData,
   serializeTrainingContractData,
 } from '@/components/theorie/core/parsers';
+import { buildContractAlerts, MIN_REGISTRATION_DATE_ISO } from '@/components/theorie/core/contractAlerts';
+import {
+  buildDossierExamAlerts,
+  DOSSIER_MIN_REGISTRATION_DATE_ISO,
+} from '@/components/theorie/core/dossierAlerts';
 import type { HeavyExamData } from '@/components/theorie/core/types';
 import { StudentExamCard } from '@/components/theorie/exams/StudentExamCard';
 
@@ -354,6 +360,26 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
   const [pendingRestoreStudent, setPendingRestoreStudent] = useState<any | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const loadSettledDossierKeys = useCallback((targetAgenceId: string): Set<string> => {
+  if (typeof window === 'undefined') return new Set();
+  const prefix = `dossier-settled:${targetAgenceId}:`;
+  const found = new Set<string>();
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const k = window.localStorage.key(i);
+    if (k && k.startsWith(prefix) && window.localStorage.getItem(k) === '1') {
+      found.add(k);
+    }
+  }
+  return found;
+}, []);
+
+const [settledDossierKeys, setSettledDossierKeys] = useState<Set<string>>(() =>
+  loadSettledDossierKeys(agenceId)
+);
+
+useEffect(() => {
+  setSettledDossierKeys(loadSettledDossierKeys(agenceId));
+}, [agenceId, loadSettledDossierKeys]);
 
   const [modals, setModals] = useState({
     print: false, card: false, book: false, cert: false, register: false, honor: false, medical: false, dossier: false, examRequest: false,
@@ -828,6 +854,36 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
     [ownAgencyStudents]
   );
 
+  const contractAlerts = useMemo(
+    () => buildContractAlerts(activeStudents, parseTrainingContractData, 3, MIN_REGISTRATION_DATE_ISO),
+    [activeStudents]
+  );
+
+  const handleToggleDossierSettled = useCallback((alertKey: string) => {
+  setSettledDossierKeys((prev) => {
+    const next = new Set(prev);
+    if (next.has(alertKey)) {
+      next.delete(alertKey);
+      if (typeof window !== 'undefined') window.localStorage.removeItem(alertKey);
+    } else {
+      next.add(alertKey);
+      if (typeof window !== 'undefined') window.localStorage.setItem(alertKey, '1');
+    }
+    return next;
+  });
+}, []);
+
+const dossierAlerts = useMemo(
+  () =>
+    buildDossierExamAlerts(
+      activeStudents,
+      agenceId,
+      settledDossierKeys,
+      10,
+      DOSSIER_MIN_REGISTRATION_DATE_ISO
+    ),
+  [activeStudents, agenceId, settledDossierKeys]
+);
   const activeDashboardStudents = useMemo(
     () => dashboardStudents.filter((s) => s.status !== 'archived'),
     [dashboardStudents]
@@ -886,33 +942,25 @@ export default function TheoryTerminal({ instructorName, agenceId, agenceName }:
 
   return (
     <div dir="rtl" className="min-h-screen w-full bg-[#F4F7F5] flex flex-col">
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm md:px-6">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="فتح القائمة"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-          >
-            <Menu size={18} />
-          </button>
-          <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-xs font-black">
-            وكالة: {agenceName}
-          </span>
-        </div>
-
-        {activeSection !== 'registration' && (
-          <input
-            type="month"
-            value={`${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}`}
-            onChange={(e) => {
-              const [yr, mo] = e.target.value.split('-').map(Number);
-              if (yr && mo) setSelectedDate(new Date(yr, mo - 1, 1));
-            }}
-            className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-black text-slate-700"
-          />
-        )}
-      </header>
+      <TheoryTerminalHeader
+        agenceName={agenceName}
+        showMonthPicker={activeSection !== 'registration'}
+        selectedDate={selectedDate}
+        onChangeMonth={setSelectedDate}
+        onOpenDrawer={() => setDrawerOpen(true)}
+        alerts={contractAlerts}
+        onSelectAlert={(alert) => {
+          setSelectedStudentId(String(alert.studentId));
+          setActiveSection('registration');
+          setRegistrationTab('active');
+          setViewMode('form');
+          requestAnimationFrame(() =>
+            formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          );
+        }}
+        dossierAlerts={dossierAlerts}
+        onToggleDossierSettled={handleToggleDossierSettled}
+      />
 
       <TheoryNavDrawer
         isOpen={drawerOpen}
