@@ -52,12 +52,15 @@ interface OpenMenuState {
 const LICENSE_FILTERS = ['ALL', 'B', 'C', 'D', 'E', 'A'] as const;
 const HEAVY_EXAM_CODES = new Set(['A', 'C', 'D', 'E']);
 
-function evaluateExamFields(fields: {
-  theory_result?: string | null;
-  theory_result_2?: string | null;
-  practical_result?: string | null;
-  practical_result_2?: string | null;
-}) {
+function evaluateExamFields(
+  fields: {
+    theory_result?: string | null;
+    theory_result_2?: string | null;
+    practical_result?: string | null;
+    practical_result_2?: string | null;
+  },
+  licenseCode = 'B'
+) {
   const t1 = String(fields.theory_result || '').trim().toLowerCase();
   const t2 = String(fields.theory_result_2 || '').trim().toLowerCase();
   const p1 = String(fields.practical_result || '').trim().toLowerCase();
@@ -73,13 +76,20 @@ function evaluateExamFields(fields: {
   }
 
   const theoryEliminated = t1 === 'echoue' && t2 === 'echoue';
+  const usedLifeInTheory = t1 === 'echoue' && t2 === 'admis';
   const practicalEliminated =
     (theoryOk && p1 === 'echoue' && p2 === 'echoue') ||
-    (t1 === 'echoue' && t2 === 'admis' && p1 === 'echoue');
-  const hasFail = t1 === 'echoue' || t2 === 'echoue' || p1 === 'echoue' || p2 === 'echoue';
+    (usedLifeInTheory && p1 === 'echoue');
 
-  if (theoryEliminated || practicalEliminated || hasFail) {
+  if (theoryEliminated || practicalEliminated) {
     return { status: 'failed' as const, label: 'راسب' };
+  }
+
+  if (HEAVY_EXAM_CODES.has(licenseCode)) {
+    const hasFail = t1 === 'echoue' || t2 === 'echoue' || p1 === 'echoue' || p2 === 'echoue';
+    if (hasFail) {
+      return { status: 'failed' as const, label: 'راسب' };
+    }
   }
 
   return { status: 'pending' as const, label: 'قيد الانتظار' };
@@ -90,7 +100,7 @@ function getStudentResultLabel(student: StudentRecord, examResults: ExamResult[]
 
   if (HEAVY_EXAM_CODES.has(licenseCode)) {
     const parsed = parseHeavyExamData(student as unknown as Record<string, unknown>);
-    const fromNotes = evaluateExamFields(parsed);
+    const fromNotes = evaluateExamFields(parsed, licenseCode);
     if (fromNotes && fromNotes.status !== 'pending') {
       return fromNotes;
     }
@@ -105,18 +115,21 @@ function getStudentResultLabel(student: StudentRecord, examResults: ExamResult[]
   if (!row) {
     if (HEAVY_EXAM_CODES.has(licenseCode)) {
       const parsed = parseHeavyExamData(student as unknown as Record<string, unknown>);
-      const fromNotes = evaluateExamFields(parsed);
+      const fromNotes = evaluateExamFields(parsed, licenseCode);
       if (fromNotes) return fromNotes;
     }
     return { status: 'pending' as const, label: 'قيد الانتظار' };
   }
 
-  const fromRow = evaluateExamFields({
-    theory_result: row.theory_result as string | null,
-    theory_result_2: row.theory_result_2 as string | null,
-    practical_result: row.practical_result as string | null,
-    practical_result_2: row.practical_result_2 as string | null,
-  });
+  const fromRow = evaluateExamFields(
+    {
+      theory_result: row.theory_result as string | null,
+      theory_result_2: row.theory_result_2 as string | null,
+      practical_result: row.practical_result as string | null,
+      practical_result_2: row.practical_result_2 as string | null,
+    },
+    licenseCode
+  );
 
   return fromRow || { status: 'pending' as const, label: 'قيد الانتظار' };
 }

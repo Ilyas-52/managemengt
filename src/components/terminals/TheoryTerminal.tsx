@@ -229,10 +229,47 @@ function hydrateFormFromRow(
     if (!detectedMedicalIn && vm.trim()) detectedMedicalIn = n;
   }
 
-  const sessionPassedVal = passed.sessionPassed || pickStr(s, 'session_passed', 'sessionPassed') || pickStr(card, 'sessionPassed');
+  const matchedAny = matched as Record<string, any> | undefined;
+  const theoryResult = String(matchedAny?.theory_result ?? s?.theory_result ?? '').trim().toLowerCase();
+  const theoryResult2 = String(matchedAny?.theory_result_2 ?? s?.theory_result_2 ?? '').trim().toLowerCase();
+  const practicalResult = String(matchedAny?.practical_result ?? s?.practical_result ?? '').trim().toLowerCase();
+  const practicalResult2 = String(matchedAny?.practical_result_2 ?? s?.practical_result_2 ?? '').trim().toLowerCase();
+
+  const exam2DateVal = toDateOrEmpty(
+    s.exam2_date || card.exam2Date || matchedAny?.exam2_date || ''
+  );
+
+  const computedSessionLabel =
+    licenseCode === 'A'
+      ? (theoryResult2 === 'admis' || practicalResult2 === 'admis' || exam2DateVal)
+        ? '02'
+        : (theoryResult === 'admis' || practicalResult === 'admis')
+          ? '01'
+          : 'none'
+      : 'none';
+
+  const fallbackSessionPassed =
+    passed.sessionPassed || pickStr(s, 'session_passed', 'sessionPassed') || pickStr(card, 'sessionPassed');
+
+  const sessionPassedVal =
+    licenseCode === 'A'
+      ? (
+          (theoryResult === 'echoue' && theoryResult2 === 'echoue') ||
+          (practicalResult === 'echoue' && practicalResult2 === 'echoue')
+            ? 'راسب'
+            : computedSessionLabel === '02'
+              ? 'ناجح في الدورة 2'
+              : computedSessionLabel === '01'
+                ? 'ناجح في الدورة 1'
+                : fallbackSessionPassed
+        )
+      : fallbackSessionPassed;
+
   const sessionPassedDateVal =
     toDateOrEmpty(passed.sessionPassedDate) ||
+    toDateOrEmpty(matchedAny?.success_date) ||
     toDateOrEmpty(pickStr(s, 'session_passed_date', 'sessionPassedDate') || pickStr(card, 'sessionPassedDate')) ||
+    (licenseCode === 'A' ? (exam2DateVal || toDateOrEmpty(s.exam_date)) : '') ||
     (sessionPassedVal ? toLocalIsoDate() : '');
 
   return {
@@ -255,7 +292,7 @@ function hydrateFormFromRow(
     t6: isTruckRow ? (s.t6 ?? s.tranche_6 ?? '') : (s.tranche_6 ?? s.t6 ?? ''),
     registrationDate: toDateOrEmpty(s.registration_date) || toLocalIsoDate(),
     examDate: toDateOrEmpty(s.exam_date),
-    exam2Date: toDateOrEmpty(s.exam2_date || card.exam2Date),
+    exam2Date: exam2DateVal,
     licenseType: licenseCode,
     trainingLocation: licenseCode === 'A' ? 'YOUNESS' : s.training_location || 'lboubsi',
     notes: (s.notes || '').replace(/\[CONTRACT_DATA:.*?\]/g, '').trim(),
@@ -282,6 +319,11 @@ function hydrateFormFromRow(
     extensionPermitNumber: pickStr(s, 'extension_permit_number', 'extensionPermitNumber') || pickStr(card, 'extensionPermitNumber'),
     extensionPermitDate: toDateOrEmpty(pickStr(s, 'extension_permit_date', 'extensionPermitDate') || pickStr(card, 'extensionPermitDate')),
     extensionPermitCategory: pickStr(s, 'extension_permit_category', 'extensionPermitCategory') || pickStr(card, 'extensionPermitCategory'),
+    theory_result: theoryResult,
+    theory_result_2: theoryResult2,
+    practical_result: practicalResult,
+    practical_result_2: practicalResult2,
+    sessionLabel: computedSessionLabel,
     sessionPassed: sessionPassedVal,
     sessionPassedDate: sessionPassedDateVal,
     status: s.status === 'archived' ? 'active' : s.status || 'active',

@@ -11,6 +11,8 @@ import {
     extractExamPayload,
     evaluatePassStatus,
     resolveVehiclePlate as resolveHelperVehiclePlate,
+    isExamDateOnOrAfterCutoff,
+    REGISTER_CUTOFF_DATE,
     type ResolvedRegisterProfile,
 } from '../../lib/registerHelpers';
 
@@ -102,58 +104,39 @@ const toDateTimestamp = (rawDate?: string | null): number => {
     return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
 };
 
-const inspectResultStatus = (student: any, payload: any, evalResult: any) => {
-    const rawValues = [
-        student?.sessionPassed,
-        student?.session_passed,
-        student?.exam_status,
-        student?.examStatus,
-        student?.result_status,
-        student?.resultStatus,
-        student?.result,
-        student?.status,
-        student?.theory_result,
-        student?.theory_result_2,
-        student?.practical_result,
-        student?.practical_result_2,
-        payload?.status,
-        payload?.result,
-        payload?.decision,
-        payload?.sessionPassed,
-        payload?.theory_result,
-        payload?.theory_result_2,
-        payload?.practical_result,
-        payload?.practical_result_2,
-    ]
-        .map((v) => String(v || '').trim().toLowerCase())
-        .filter(Boolean);
+const getExamDateValue = (item?: {
+    sessionPassedDate?: string | null;
+    examDate?: string | null;
+} | null): string => String(item?.sessionPassedDate || item?.examDate || '').trim();
 
-    const sessionLabel = String(evalResult?.sessionLabel || '').trim();
-    const hasExplicitPass =
-        Boolean(evalResult?.isPassed) ||
-        (sessionLabel !== '' && sessionLabel !== 'none') ||
-        rawValues.some((v) => v === 'admis' || v.includes('ناجح'));
+const evaluateFinalResult = (student: any, payload: any, evalResult: any, category: RegisterCategory) => {
+    const t1 = String(payload?.theory_result ?? student?.theory_result ?? '').trim().toLowerCase();
+    const t2 = String(payload?.theory_result_2 ?? student?.theory_result_2 ?? '').trim().toLowerCase();
+    const p1 = String(payload?.practical_result ?? student?.practical_result ?? '').trim().toLowerCase();
+    const p2 = String(payload?.practical_result_2 ?? student?.practical_result_2 ?? '').trim().toLowerCase();
 
-    const hasExplicitFail =
-        rawValues.some(
-            (v) =>
-                v === 'echoue' ||
-                v === 'échoué' ||
-                v.includes('راسب') ||
-                v.includes('رسوب') ||
-                v.includes('fail') ||
-                v.includes('ajourn') ||
-                v.includes('recal') ||
-                v.includes('elimin')
-        ) ||
-        student?.is_failed === true ||
-        student?.failed === true ||
-        payload?.passed === false ||
-        payload?.is_passed === false ||
-        payload?.success === false;
+    const theoryOk = t1 === 'admis' || t2 === 'admis';
+    const practicalOk = p1 === 'admis' || p2 === 'admis';
+    const isFinalPassed = Boolean(evalResult?.isPassed) || (theoryOk && practicalOk);
 
-    const isPending = !hasExplicitPass && !hasExplicitFail;
-    return { isPending, hasExplicitPass, hasExplicitFail, sessionLabel };
+    const theoryEliminated = t1 === 'echoue' && t2 === 'echoue';
+    const usedLifeInTheory = t1 === 'echoue' && t2 === 'admis';
+    const practicalEliminated =
+        (theoryOk && p1 === 'echoue' && p2 === 'echoue') ||
+        (usedLifeInTheory && p1 === 'echoue');
+
+    const heavyFail =
+        category === 'A' &&
+        (t1 === 'echoue' || t2 === 'echoue' || p1 === 'echoue' || p2 === 'echoue');
+
+    const isFinalFailed = theoryEliminated || practicalEliminated || heavyFail;
+    const isFinal = isFinalPassed || isFinalFailed;
+
+    return {
+        isFinal,
+        isPassed: isFinalPassed,
+        isPending: !isFinal,
+    };
 };
 
 const getCandidateKey = (item?: TheoryFormData | null) => {
@@ -164,6 +147,13 @@ const getCandidateKey = (item?: TheoryFormData | null) => {
     const cin = (item.cin || '').trim().toUpperCase();
     const fullName = normalizeName(`${item.firstName || ''} ${item.lastName || ''}`);
     return `info:${cin}|${fullName}|${item.registrationDate || ''}`;
+};
+
+const hasValidStudentIdentity = (item?: TheoryFormData | null) => {
+    if (!item) return false;
+    const fullName = `${item.firstName || ''} ${item.lastName || ''}`.trim();
+    const cin = String(item.cin || '').trim();
+    return Boolean(fullName || cin);
 };
 
 const readBatchHistory = (key: string): PrintedBatchRecord[] => {
@@ -196,9 +186,9 @@ const mapStudentToCandidate = (
 ): { candidate: TheoryFormData; isPassed: boolean; isPending: boolean; effectiveDate: string } => {
     const payload = extractExamPayload(student, resultsSource);
     const evalResult = evaluatePassStatus(student, payload);
-    const statusInfo = inspectResultStatus(student, payload, evalResult);
     const card = student?.candidate_card && typeof student.candidate_card === 'object' ? student.candidate_card : {};
     const category = normalizeCategory(student?.license_type || student?.licenseType) || 'B';
+    const finalStatus = evaluateFinalResult(student, payload, evalResult, category);
 
     const webRef = String(
         student.web_reference || student.webReference || card.webReference ||
@@ -212,7 +202,6 @@ const mapStudentToCandidate = (
         student.training_certificate_number || student.trainingCertificateNumber || card.trainingCertificateNumber || ''
     ).trim();
 
-    const isPassed = Boolean(evalResult.isPassed) || (!statusInfo.hasExplicitFail && statusInfo.hasExplicitPass);
     const examDateRaw = String(
         (payload as any)?.practical_date ||
         (payload as any)?.theory_date ||
@@ -223,19 +212,19 @@ const mapStudentToCandidate = (
         ''
     ).split('T')[0].trim();
 
-    const effectiveDate = isPassed
-        ? (evalResult.passedDate || String(student?.sessionPassedDate || examDateRaw || student?.registration_date || '').split('T')[0].trim())
-        : (examDateRaw || String(student?.sessionPassedDate || student?.registration_date || '').split('T')[0].trim());
+    const effectiveDate = finalStatus.isPassed
+        ? (evalResult.passedDate || String(student?.sessionPassedDate || examDateRaw || '').split('T')[0].trim())
+        : (examDateRaw || String(student?.sessionPassedDate || '').split('T')[0].trim());
 
-    const sessionLabel = isPassed
+    const sessionLabel = finalStatus.isPassed
         ? (evalResult.sessionLabel && evalResult.sessionLabel !== 'none' ? `الدورة ${evalResult.sessionLabel}` : (student?.sessionPassed || 'ناجح'))
-        : statusInfo.isPending
+        : finalStatus.isPending
             ? 'قيد الانتظار'
             : 'راسب';
 
     return {
-        isPassed,
-        isPending: statusInfo.isPending,
+        isPassed: finalStatus.isPassed,
+        isPending: finalStatus.isPending,
         effectiveDate,
         candidate: {
             id: student.id,
@@ -312,7 +301,7 @@ export default function TrainingRegisterPrint({
     const nextYear = targetMonth === 11 ? targetYear + 1 : targetYear;
     const nextMonth = targetMonth === 11 ? 0 : targetMonth + 1;
 
-    const safeAgenceKey = `${sourceAgencyKey}_${profile.registerAgencyKey}`;
+    const safeAgenceKey = `2027_${sourceAgencyKey}_${profile.registerAgencyKey}`;
     const printedStorageKey = `training_register_printed_ab_${safeAgenceKey}_${targetYear}_${targetMonth}`;
     const sessionRemovedStorageKey = `training_register_session_removed_ab_${safeAgenceKey}_${targetYear}_${targetMonth}`;
     const historyStorageKey = `training_register_history_ab_${safeAgenceKey}`;
@@ -353,10 +342,12 @@ export default function TrainingRegisterPrint({
                 if (cat === 'A' && profile.registerAgencyKey !== 'tazaghine') continue;
 
                 const { candidate: mapped, isPending } = mapStudentToCandidate(student, resultsSource);
-                if (isPending) continue;
+                if (isPending || !hasValidStudentIdentity(mapped)) continue;
 
-                const effectiveDate = mapped.sessionPassedDate || mapped.registrationDate || '';
-                const ym = parseYearMonth(effectiveDate);
+                const examDate = getExamDateValue(mapped);
+                if (!examDate || !isExamDateOnOrAfterCutoff(examDate, REGISTER_CUTOFF_DATE)) continue;
+
+                const ym = parseYearMonth(examDate);
                 if (!ym) continue;
 
                 const key = getCandidateKey(mapped);
@@ -371,10 +362,14 @@ export default function TrainingRegisterPrint({
         }
 
         for (const item of [...(candidates || []), ...(activeCandidate ? [activeCandidate] : [])]) {
-            if (!item || !isAllowedCategory(item.licenseType)) continue;
+            if (!item || !isAllowedCategory(item.licenseType) || !hasValidStudentIdentity(item)) continue;
             const cat = normalizeCategory(item.licenseType);
             if (!cat || (cat === 'A' && profile.registerAgencyKey !== 'tazaghine')) continue;
-            const ym = parseYearMonth(item.sessionPassedDate || item.registrationDate);
+
+            const examDate = getExamDateValue(item);
+            if (!examDate || !isExamDateOnOrAfterCutoff(examDate, REGISTER_CUTOFF_DATE)) continue;
+
+            const ym = parseYearMonth(examDate);
             if (!ym) continue;
             const key = getCandidateKey(item);
             if (!key) continue;
@@ -386,17 +381,17 @@ export default function TrainingRegisterPrint({
             }
         }
 
-        const byDateAsc = (a: TheoryFormData, b: TheoryFormData) =>
-            toDateTimestamp(a.sessionPassedDate || a.registrationDate) - toDateTimestamp(b.sessionPassedDate || b.registrationDate);
+        const byDateDesc = (a: TheoryFormData, b: TheoryFormData) =>
+            toDateTimestamp(getExamDateValue(b)) - toDateTimestamp(getExamDateValue(a));
 
         return {
-            currentMonthCandidates: Array.from(currMap.values()).sort(byDateAsc),
-            nextMonthCandidates: Array.from(nextMap.values()).sort(byDateAsc),
+            currentMonthCandidates: Array.from(currMap.values()).sort(byDateDesc),
+            nextMonthCandidates: Array.from(nextMap.values()).sort(byDateDesc),
         };
     }, [students, examResults, candidates, activeCandidate, targetYear, targetMonth, nextYear, nextMonth, profile.registerAgencyKey]);
 
     const matchesCategory = (item?: TheoryFormData | null) => {
-        if (!item || !isAllowedCategory(item.licenseType)) return false;
+        if (!item || !isAllowedCategory(item.licenseType) || !hasValidStudentIdentity(item)) return false;
         const cat = normalizeCategory(item.licenseType);
         if (!cat) return false;
         if (cat === 'A' && profile.registerAgencyKey !== 'tazaghine') return false;
@@ -444,18 +439,15 @@ export default function TrainingRegisterPrint({
     ]);
 
     const pages = useMemo(() => {
-        if (filteredCandidates.length === 0) {
-            return [Array.from({ length: MAX_ROWS_PER_PAGE }, () => null as TheoryFormData | null)];
-        }
+        if (filteredCandidates.length === 0) return [[] as TheoryFormData[]];
         const totalPages = Math.ceil(filteredCandidates.length / MAX_ROWS_PER_PAGE);
-        return Array.from({ length: totalPages }, (_, idx) => {
-            const slice = filteredCandidates.slice(idx * MAX_ROWS_PER_PAGE, (idx + 1) * MAX_ROWS_PER_PAGE);
-            return Array.from({ length: MAX_ROWS_PER_PAGE }, (_, i) => slice[i] || null);
-        });
+        return Array.from({ length: totalPages }, (_, idx) =>
+            filteredCandidates.slice(idx * MAX_ROWS_PER_PAGE, (idx + 1) * MAX_ROWS_PER_PAGE)
+        );
     }, [filteredCandidates]);
 
     const safePageIndex = Math.min(pageIndex, Math.max(0, pages.length - 1));
-    const currentPageRows = pages[safePageIndex] || Array.from({ length: MAX_ROWS_PER_PAGE }, () => null);
+    const currentPageRows = pages[safePageIndex] || [];
 
     const handleCloseModal = () => {
         setSessionRemovedKeys([]);
@@ -486,7 +478,10 @@ export default function TrainingRegisterPrint({
             return;
         }
 
-        const keysToRestore = targetRecord.items.map((item) => getCandidateKey(item)).filter(Boolean);
+        const validItems = targetRecord.items.filter((item) =>
+            isExamDateOnOrAfterCutoff(getExamDateValue(item), REGISTER_CUTOFF_DATE)
+        );
+        const keysToRestore = validItems.map((item) => getCandidateKey(item)).filter(Boolean);
         const nextPrinted = printedKeys.filter((k) => !keysToRestore.includes(k));
         const nextSessionRemoved = sessionRemovedKeys.filter((k) => !keysToRestore.includes(k));
         setPrintedKeys(nextPrinted);
@@ -499,7 +494,7 @@ export default function TrainingRegisterPrint({
     };
 
     const handlePrint = () => {
-        const printedItems = filteredCandidates.filter(Boolean);
+        const printedItems = filteredCandidates.filter(hasValidStudentIdentity);
         const keysToArchive = printedItems.map((entry) => getCandidateKey(entry)).filter(Boolean);
 
         window.print();
@@ -527,7 +522,7 @@ export default function TrainingRegisterPrint({
         }
     };
 
-    const renderRegisterSheet = (pageRows: (TheoryFormData | null)[], isPreview = false) => (
+    const renderRegisterSheet = (pageRows: TheoryFormData[], isPreview = false) => (
         <div
             className="reg-sheet bg-white text-black border-[1.5px] border-black p-2.5 flex flex-col justify-between font-black"
             dir="rtl"
@@ -558,43 +553,49 @@ export default function TrainingRegisterPrint({
                         </tr>
                     </thead>
                     <tbody>
-                        {pageRows.map((item, index) => {
-                            const fullName = item ? `${item.firstName || ''} ${item.lastName || ''}`.trim() : '';
-                            const cin = item?.cin || '';
-                            const natReg = item?.nationalRegisterNumber || item?.webReference || item?.dossierNumber || '';
-                            const certOrContractRef = item?.trainingCertificateNumber || item?.contractRef || item?.declarationNumber || '';
-                            const startDate = formatDateSlash(item?.registrationDate);
-                            const endDate = formatDateSlash(item?.trainingEndDate);
-                            const category: RegisterCategory | '' = item ? (normalizeCategory(item.licenseType) || 'B') : '';
-                            const lang = item?.examLanguage || item?.language || DEFAULT_LANGUAGE;
-                            const plate = item && category ? resolveVehiclePlate(profile, category) : '';
+                        {pageRows.length === 0 ? (
+                            <tr>
+                                <td colSpan={isPreview ? 13 : 12} className="border border-black p-6 text-center text-slate-500 font-bold">
+                                    لا توجد ملفات مطابقة للطباعة.
+                                </td>
+                            </tr>
+                        ) : (
+                            pageRows.map((item, index) => {
+                                const fullName = `${item.firstName || ''} ${item.lastName || ''}`.trim();
+                                const cin = item.cin || '';
+                                const natReg = item.nationalRegisterNumber || item.webReference || item.dossierNumber || '';
+                                const certOrContractRef = item.trainingCertificateNumber || item.contractRef || item.declarationNumber || '';
+                                const startDate = formatDateSlash(item.registrationDate);
+                                const endDate = formatDateSlash(item.trainingEndDate);
+                                const category: RegisterCategory = normalizeCategory(item.licenseType) || 'B';
+                                const lang = item.examLanguage || item.language || DEFAULT_LANGUAGE;
+                                const plate = resolveVehiclePlate(profile, category);
 
-                            return (
-                                <tr key={index} className="h-[82px]">
-                                    <td className="border border-black px-1 font-black text-black text-[11px] break-words">{certOrContractRef}</td>
-                                    <td className="border border-black px-1.5 font-black text-black text-[12px] break-words">{fullName}</td>
-                                    <td className="border border-black px-1.5 font-black text-black text-[12px] uppercase break-words">{cin}</td>
-                                    <td
-                                        className="border border-black px-1 font-black text-black text-[10.5px] leading-[1.2] break-words whitespace-normal"
-                                        dir="ltr"
-                                        title={natReg}
-                                    >
-                                        {formatNationalRegWrap(natReg)}
-                                    </td>
-                                    <td className="border border-black px-1 font-black text-black text-[11.5px]" dir="ltr">{startDate}</td>
-                                    <td className="border border-black px-1 font-black text-black text-[11.5px]" dir="ltr">{endDate}</td>
-                                    <td className="border border-black px-1 font-black text-black text-[14px]">{category}</td>
-                                    <td className="border border-black px-1 font-black text-black text-[12px]">{item ? lang : ''}</td>
-                                    <td className="border border-black px-1.5 font-black text-black text-[12px] leading-[1.35]">
-                                        <div>{profile.monitorName}</div>
-                                        <div dir="ltr">{profile.licenseNumber}</div>
-                                    </td>
-                                    <td className="border border-black px-1 font-black text-black text-[14px]">20</td>
-                                    <td className="border border-black px-1 font-black text-black text-[14px]">20</td>
-                                    <td className="border border-black px-1.5 font-black text-black text-[11px] whitespace-nowrap overflow-hidden text-ellipsis" dir="ltr" title={plate}>{plate}</td>
-                                    {isPreview && (
-                                        <td className="border border-black px-1 text-center print:hidden">
-                                            {item && (
+                                return (
+                                    <tr key={getCandidateKey(item) || index} className="h-[82px]">
+                                        <td className="border border-black px-1 font-black text-black text-[11px] break-words">{certOrContractRef}</td>
+                                        <td className="border border-black px-1.5 font-black text-black text-[12px] break-words">{fullName}</td>
+                                        <td className="border border-black px-1.5 font-black text-black text-[12px] uppercase break-words">{cin}</td>
+                                        <td
+                                            className="border border-black px-1 font-black text-black text-[10.5px] leading-[1.2] break-words whitespace-normal"
+                                            dir="ltr"
+                                            title={natReg}
+                                        >
+                                            {formatNationalRegWrap(natReg)}
+                                        </td>
+                                        <td className="border border-black px-1 font-black text-black text-[11.5px]" dir="ltr">{startDate}</td>
+                                        <td className="border border-black px-1 font-black text-black text-[11.5px]" dir="ltr">{endDate}</td>
+                                        <td className="border border-black px-1 font-black text-black text-[14px]">{category}</td>
+                                        <td className="border border-black px-1 font-black text-black text-[12px]">{lang}</td>
+                                        <td className="border border-black px-1.5 font-black text-black text-[12px] leading-[1.35]">
+                                            <div>{profile.monitorName}</div>
+                                            <div dir="ltr">{profile.licenseNumber}</div>
+                                        </td>
+                                        <td className="border border-black px-1 font-black text-black text-[14px]">20</td>
+                                        <td className="border border-black px-1 font-black text-black text-[14px]">20</td>
+                                        <td className="border border-black px-1.5 font-black text-black text-[11px] whitespace-nowrap overflow-hidden text-ellipsis" dir="ltr" title={plate}>{plate}</td>
+                                        {isPreview && (
+                                            <td className="border border-black px-1 text-center print:hidden">
                                                 <button
                                                     type="button"
                                                     onClick={() => handleRemoveCandidateRow(item)}
@@ -603,12 +604,12 @@ export default function TrainingRegisterPrint({
                                                 >
                                                     <Trash2 size={14} />
                                                 </button>
-                                            )}
-                                        </td>
-                                    )}
-                                </tr>
-                            );
-                        })}
+                                            </td>
+                                        )}
+                                    </tr>
+                                );
+                            })
+                        )}
                     </tbody>
                 </table>
             </div>

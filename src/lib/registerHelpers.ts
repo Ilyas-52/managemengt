@@ -30,6 +30,8 @@ export interface PassEvaluation {
   isEliminated: boolean;
 }
 
+export const REGISTER_CUTOFF_DATE = '2027-01-01';
+
 const AGENCY_UUID_MAP: Record<string, AgencyKey> = {
   'bbd012f4-77fc-4452-9bb6-6a275328ac0e': 'boudinar',
 };
@@ -82,6 +84,34 @@ export function normalizeText(val: unknown): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+}
+
+export function toIsoDateTimestamp(rawDate?: string | null): number {
+  if (!rawDate) return 0;
+  const clean = String(rawDate).split('T')[0].trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (isoMatch) {
+    return new Date(
+      Number(isoMatch[1]),
+      Number(isoMatch[2]) - 1,
+      Number(isoMatch[3]),
+      12,
+      0,
+      0
+    ).getTime();
+  }
+  const parsed = new Date(rawDate);
+  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+}
+
+export function isExamDateOnOrAfterCutoff(
+  rawDate?: string | null,
+  cutoffIsoDate: string = REGISTER_CUTOFF_DATE
+): boolean {
+  const examTs = toIsoDateTimestamp(rawDate);
+  if (!examTs) return false;
+  const cutoffTs = toIsoDateTimestamp(cutoffIsoDate);
+  return examTs >= cutoffTs;
 }
 
 export function resolveAgencyKey(
@@ -283,17 +313,75 @@ export function evaluatePassStatus(student: any, payload: ExamPayload): PassEval
     statusLabel = 'في الانتظار (تطبيقي)';
   }
 
+  // كنعتمدو على تاريخ الامتحان فقط وما كنرجعوش لتاريخ التسجيل
   const passedDate = (
     payload.success_date ||
     payload.practical_date ||
     payload.theory_date ||
-    student?.registration_date ||
+    student?.exam2_date ||
+    student?.exam_date ||
     ''
   )
     .split('T')[0]
     .trim();
 
   return { isPassed, passedDate, statusLabel, sessionLabel, isEliminated };
+}
+
+export function resolveCategoryASessionLabel(
+  student: any,
+  payload?: Partial<ExamPayload> | null,
+  evalResult?: Partial<PassEvaluation> | null
+): string {
+  const p = payload || {};
+  const t1 = normalizeText(p.theory_result ?? student?.theory_result);
+  const t2 = normalizeText(p.theory_result_2 ?? student?.theory_result_2);
+  const p1 = normalizeText(p.practical_result ?? student?.practical_result);
+  const p2 = normalizeText(p.practical_result_2 ?? student?.practical_result_2);
+
+  const isFailed =
+    (t1 === 'echoue' && t2 === 'echoue') ||
+    (p1 === 'echoue' && p2 === 'echoue') ||
+    Boolean(evalResult?.isEliminated);
+
+  if (isFailed) return 'راسب';
+
+  const hasRound2Signal =
+    t2 === 'admis' ||
+    p2 === 'admis' ||
+    evalResult?.sessionLabel === '02' ||
+    Boolean(String(student?.exam2_date || student?.exam2Date || '').trim());
+
+  if (hasRound2Signal) return 'ناجح في الدورة 2';
+
+  if (t1 === 'admis' || p1 === 'admis' || evalResult?.isPassed) {
+    return 'ناجح في الدورة 1';
+  }
+
+  return 'قيد الانتظار';
+}
+
+export function formatSessionPassedLabel(
+  student: any,
+  payload?: Partial<ExamPayload> | null,
+  evalResult?: Partial<PassEvaluation> | null,
+  isFailed?: boolean
+): string {
+  const category = String(student?.license_type || student?.licenseType || '').trim().toUpperCase();
+  if (category === 'A' || category === 'A1') {
+    if (isFailed) return 'راسب';
+    return resolveCategoryASessionLabel(student, payload, evalResult);
+  }
+
+  if (isFailed || evalResult?.isEliminated) return 'راسب';
+  if (evalResult?.sessionLabel === '02') return 'ناجح في الدورة 2';
+  if (evalResult?.sessionLabel === '01' || evalResult?.isPassed) return 'ناجح في الدورة 1';
+
+  const raw = String(student?.sessionPassed ?? student?.session_passed ?? '').trim();
+  if (raw.includes('راسب')) return 'راسب';
+  if (raw.includes('2') || raw === '02') return 'ناجح في الدورة 2';
+  if (raw.includes('1') || raw === '01' || raw === 'ناجح') return 'ناجح في الدورة 1';
+  return raw || 'قيد الانتظار';
 }
 
 export function escapeHtml(value: unknown): string {

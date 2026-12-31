@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, X, Trash2, Check, RotateCcw, Layers } from 'lucide-react';
+import { Printer, X, Trash2, RotateCcw, Layers } from 'lucide-react';
 import { FormData as TheoryFormData } from './TheorieForm';
 import { ExamResult } from '@/types/dashboard';
 import {
@@ -10,6 +10,8 @@ import {
     resolveInstitutionalRegisterProfile,
     extractExamPayload,
     evaluatePassStatus,
+    isExamDateOnOrAfterCutoff,
+    REGISTER_CUTOFF_DATE,
 } from '../../lib/registerHelpers';
 
 interface RegisterBookPrintProps {
@@ -58,6 +60,19 @@ const normalizeCategory = (rawType?: string | null): RegisterCategory | null => 
 const isAllowedRegisterCategory = (rawType?: string | null): boolean =>
     normalizeCategory(rawType) !== null;
 
+const hasValidIdentity = (item?: TheoryFormData | null): boolean => {
+    if (!item) return false;
+    const fullName = `${item.firstName || ''} ${item.lastName || ''}`.trim();
+    const cin = String(item.cin || '').trim();
+    return Boolean(fullName || cin);
+};
+
+const getExamDateValue = (item?: {
+    sessionPassedDate?: string | null;
+    exam2Date?: string | null;
+    examDate?: string | null;
+} | null): string => String(item?.sessionPassedDate || item?.exam2Date || item?.examDate || '').trim();
+
 const resolveVehicleOrPermit = (item?: TheoryFormData | null): string => {
     const customExt = String(item?.extensionPermitNumber || '').trim();
     return customExt ? customExt.slice(0, 32) : '';
@@ -97,58 +112,34 @@ const toDateTimestamp = (rawDate?: string | null): number => {
     return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
 };
 
-const inspectResultStatus = (student: any, payload: any, evalResult: any) => {
-    const rawValues = [
-        student?.sessionPassed,
-        student?.session_passed,
-        student?.exam_status,
-        student?.examStatus,
-        student?.result_status,
-        student?.resultStatus,
-        student?.result,
-        student?.status,
-        student?.theory_result,
-        student?.theory_result_2,
-        student?.practical_result,
-        student?.practical_result_2,
-        payload?.status,
-        payload?.result,
-        payload?.decision,
-        payload?.sessionPassed,
-        payload?.theory_result,
-        payload?.theory_result_2,
-        payload?.practical_result,
-        payload?.practical_result_2,
-    ]
-        .map((v) => String(v || '').trim().toLowerCase())
-        .filter(Boolean);
+const evaluateFinalResult = (student: any, payload: any, evalResult: any, category: RegisterCategory) => {
+    const t1 = String(payload?.theory_result ?? student?.theory_result ?? '').trim().toLowerCase();
+    const t2 = String(payload?.theory_result_2 ?? student?.theory_result_2 ?? '').trim().toLowerCase();
+    const p1 = String(payload?.practical_result ?? student?.practical_result ?? '').trim().toLowerCase();
+    const p2 = String(payload?.practical_result_2 ?? student?.practical_result_2 ?? '').trim().toLowerCase();
 
-    const sessionLabel = String(evalResult?.sessionLabel || '').trim();
-    const hasExplicitPass =
-        Boolean(evalResult?.isPassed) ||
-        (sessionLabel !== '' && sessionLabel !== 'none') ||
-        rawValues.some((v) => v === 'admis' || v.includes('ناجح'));
+    const theoryOk = t1 === 'admis' || t2 === 'admis';
+    const practicalOk = p1 === 'admis' || p2 === 'admis';
+    const isFinalPassed = Boolean(evalResult?.isPassed) || (theoryOk && practicalOk);
 
-    const hasExplicitFail =
-        rawValues.some(
-            (v) =>
-                v === 'echoue' ||
-                v === 'échoué' ||
-                v.includes('راسب') ||
-                v.includes('رسوب') ||
-                v.includes('fail') ||
-                v.includes('ajourn') ||
-                v.includes('recal') ||
-                v.includes('elimin')
-        ) ||
-        student?.is_failed === true ||
-        student?.failed === true ||
-        payload?.passed === false ||
-        payload?.is_passed === false ||
-        payload?.success === false;
+    const theoryEliminated = t1 === 'echoue' && t2 === 'echoue';
+    const usedLifeInTheory = t1 === 'echoue' && t2 === 'admis';
+    const practicalEliminated =
+        (theoryOk && p1 === 'echoue' && p2 === 'echoue') ||
+        (usedLifeInTheory && p1 === 'echoue');
 
-    const isPending = !hasExplicitPass && !hasExplicitFail;
-    return { isPending, hasExplicitPass, hasExplicitFail, sessionLabel };
+    const heavyFail =
+        category === 'A' &&
+        (t1 === 'echoue' || t2 === 'echoue' || p1 === 'echoue' || p2 === 'echoue');
+
+    const isFinalFailed = theoryEliminated || practicalEliminated || heavyFail;
+    const isFinal = isFinalPassed || isFinalFailed;
+
+    return {
+        isFinal,
+        isPassed: isFinalPassed,
+        isPending: !isFinal,
+    };
 };
 
 const normalizeCandidateFromStudent = (
@@ -157,9 +148,9 @@ const normalizeCandidateFromStudent = (
 ): { candidate: TheoryFormData; isPassed: boolean; isPending: boolean } => {
     const payload = extractExamPayload(student, resultsSource);
     const evalResult = evaluatePassStatus(student, payload);
-    const statusInfo = inspectResultStatus(student, payload, evalResult);
     const card = student?.candidate_card && typeof student.candidate_card === 'object' ? student.candidate_card : {};
     const category = normalizeCategory(student?.license_type || student?.licenseType) || 'B';
+    const finalStatus = evaluateFinalResult(student, payload, evalResult, category);
 
     const declRef = String(
         student.declaration_number || student.declarationNumber || card.declarationNumber ||
@@ -177,10 +168,9 @@ const normalizeCandidateFromStudent = (
         card.extensionPermitNumber || student.extension_permit_number || student.extensionPermitNumber || ''
     ).trim();
 
-    const isPassed = Boolean(evalResult.isPassed) || (!statusInfo.hasExplicitFail && statusInfo.hasExplicitPass);
-    const sessionLabel = isPassed
-        ? (evalResult.sessionLabel && evalResult.sessionLabel !== 'none' ? evalResult.sessionLabel : 'ناجح')
-        : statusInfo.isPending
+    const sessionLabel = finalStatus.isPassed
+        ? (evalResult.sessionLabel && evalResult.sessionLabel !== 'none' ? `الدورة ${evalResult.sessionLabel}` : 'ناجح')
+        : finalStatus.isPending
             ? 'قيد الانتظار'
             : 'راسب';
 
@@ -194,17 +184,13 @@ const normalizeCandidateFromStudent = (
         ''
     ).split('T')[0].trim();
 
-    const statusDate = isPassed
+    const statusDate = finalStatus.isPassed
         ? (evalResult.passedDate || String(student?.sessionPassedDate || examDateRaw || '').split('T')[0].trim())
         : (examDateRaw || String(student?.sessionPassedDate || '').split('T')[0].trim());
 
-    const sortDate =
-        statusDate ||
-        String(student?.exam_date || student?.registration_date || '').split('T')[0].trim();
-
     return {
-        isPassed,
-        isPending: statusInfo.isPending,
+        isPassed: finalStatus.isPassed,
+        isPending: finalStatus.isPending,
         candidate: {
             id: student.id,
             firstName: student.first_name || student.firstName || '',
@@ -247,7 +233,7 @@ const normalizeCandidateFromStudent = (
             trainingCertificateNumber: declRef,
             extensionPermitNumber: extPermit,
             sessionPassed: sessionLabel,
-            sessionPassedDate: statusDate || sortDate,
+            sessionPassedDate: statusDate,
         },
     };
 };
@@ -269,7 +255,12 @@ const readStoredCandidates = (key: string): TheoryFormData[] => {
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-            return parsed.filter((c) => isAllowedRegisterCategory(c?.licenseType));
+            return parsed.filter(
+                (c) =>
+                    isAllowedRegisterCategory(c?.licenseType) &&
+                    hasValidIdentity(c) &&
+                    isExamDateOnOrAfterCutoff(getExamDateValue(c), REGISTER_CUTOFF_DATE)
+            );
         }
     } catch (err) {
         console.error('Error reading confirmed register book rows:', err);
@@ -326,7 +317,7 @@ export default function RegisterBookPrint({
     const sourceAgencyKey = resolveAgencyKey(agenceId, agenceName, currentPath);
     const profile = resolveInstitutionalRegisterProfile(agenceId, agenceName, currentPath);
 
-    const safeAgenceKey = `${sourceAgencyKey}_${profile.registerAgencyKey}`;
+    const safeAgenceKey = `2027_${sourceAgencyKey}_${profile.registerAgencyKey}`;
     const storageKey = `register_book_confirmed_ab_${safeAgenceKey}`;
     const printedStorageKey = `register_book_printed_ab_${safeAgenceKey}`;
     const sessionRemovedStorageKey = `register_book_session_removed_ab_${safeAgenceKey}`;
@@ -407,12 +398,12 @@ export default function RegisterBookPrint({
             if (cat === 'A' && profile.registerAgencyKey !== 'tazaghine') continue;
 
             const { candidate, isPending } = normalizeCandidateFromStudent(student, resultsSource);
-            if (isPending) continue;
+            if (isPending || !hasValidIdentity(candidate)) continue;
 
-            const effectiveDate = candidate.sessionPassedDate || candidate.registrationDate || '';
-            if (!effectiveDate) continue;
+            const examDate = getExamDateValue(candidate);
+            if (!examDate || !isExamDateOnOrAfterCutoff(examDate, REGISTER_CUTOFF_DATE)) continue;
 
-            const ym = parseYearMonth(effectiveDate);
+            const ym = parseYearMonth(examDate);
             if (!ym) continue;
 
             const key = getCandidateKey(candidate);
@@ -425,11 +416,11 @@ export default function RegisterBookPrint({
             }
         }
 
-        const byDateAsc = (a: TheoryFormData, b: TheoryFormData) =>
-            toDateTimestamp(a.sessionPassedDate || a.registrationDate) - toDateTimestamp(b.sessionPassedDate || b.registrationDate);
+        const byDateDesc = (a: TheoryFormData, b: TheoryFormData) =>
+            toDateTimestamp(getExamDateValue(b)) - toDateTimestamp(getExamDateValue(a));
 
-        currentMonthList.sort(byDateAsc);
-        nextMonthList.sort(byDateAsc);
+        currentMonthList.sort(byDateDesc);
+        nextMonthList.sort(byDateDesc);
 
         return { monthCandidates: currentMonthList, nextMonthCandidates: nextMonthList };
     }, [students, examResults, targetYear, targetMonth, nextYear, nextMonth, dismissedAutoKeys, sessionRemovedKeys, profile.registerAgencyKey]);
@@ -439,6 +430,7 @@ export default function RegisterBookPrint({
         const seen = new Set<string>();
 
         const matchesFilter = (item: TheoryFormData) => {
+            if (!hasValidIdentity(item)) return false;
             const cat = normalizeCategory(item.licenseType);
             if (!cat) return false;
             if (cat === 'A' && profile.registerAgencyKey !== 'tazaghine') return false;
@@ -459,7 +451,9 @@ export default function RegisterBookPrint({
             if (!matchesFilter(confItem)) continue;
             const k = getCandidateKey(confItem);
             if (seen.has(k) || dismissedAutoKeys.includes(k) || sessionRemovedKeys.includes(k)) continue;
-            const ym = parseYearMonth(confItem.sessionPassedDate || confItem.registrationDate);
+            const examDate = getExamDateValue(confItem);
+            if (!examDate || !isExamDateOnOrAfterCutoff(examDate, REGISTER_CUTOFF_DATE)) continue;
+            const ym = parseYearMonth(examDate);
             if (ym && ym.year === targetYear && ym.month === targetMonth) {
                 seen.add(k);
                 result.push(confItem);
@@ -483,21 +477,29 @@ export default function RegisterBookPrint({
         }
 
         return result;
-    }, [monthCandidates, nextMonthCandidates, confirmedList, dismissedAutoKeys, sessionRemovedKeys, targetYear, targetMonth, categoryFilter, carryOverNextMonth, profile.registerAgencyKey]);
+    }, [
+        monthCandidates,
+        nextMonthCandidates,
+        confirmedList,
+        dismissedAutoKeys,
+        sessionRemovedKeys,
+        targetYear,
+        targetMonth,
+        categoryFilter,
+        carryOverNextMonth,
+        profile.registerAgencyKey,
+    ]);
 
     const pages = useMemo(() => {
-        if (mergedCandidates.length === 0) {
-            return [Array.from({ length: MAX_ROWS_PER_PAGE }, () => null as TheoryFormData | null)];
-        }
+        if (mergedCandidates.length === 0) return [[] as TheoryFormData[]];
         const totalPages = Math.ceil(mergedCandidates.length / MAX_ROWS_PER_PAGE);
-        return Array.from({ length: totalPages }, (_, pageIdx) => {
-            const slice = mergedCandidates.slice(pageIdx * MAX_ROWS_PER_PAGE, (pageIdx + 1) * MAX_ROWS_PER_PAGE);
-            return Array.from({ length: MAX_ROWS_PER_PAGE }, (_, i) => slice[i] || null);
-        });
+        return Array.from({ length: totalPages }, (_, pageIdx) =>
+            mergedCandidates.slice(pageIdx * MAX_ROWS_PER_PAGE, (pageIdx + 1) * MAX_ROWS_PER_PAGE)
+        );
     }, [mergedCandidates]);
 
     const safeCurrentPage = Math.min(currentPage, Math.max(0, pages.length - 1));
-    const currentPageSlots = pages[safeCurrentPage] || Array.from({ length: MAX_ROWS_PER_PAGE }, () => null);
+    const currentPageSlots = pages[safeCurrentPage] || [];
 
     const handleCloseModal = () => {
         setSessionRemovedKeys([]);
@@ -508,27 +510,6 @@ export default function RegisterBookPrint({
     };
 
     if (!isOpen) return null;
-
-    const currentCategory = normalizeCategory(currentCandidate?.licenseType);
-    const currentKey = getCandidateKey(currentCandidate);
-    const canConfirmCurrent = Boolean(
-        currentCandidate &&
-        currentCategory &&
-        !(currentCategory === 'A' && profile.registerAgencyKey !== 'tazaghine') &&
-        (categoryFilter === 'ALL' || currentCategory === categoryFilter) &&
-        !mergedCandidates.some((c) => getCandidateKey(c) === currentKey)
-    );
-
-    const handleConfirmCandidate = () => {
-        if (!canConfirmCurrent || !currentCandidate || !currentCategory) return;
-        setConfirmedList((prev) => {
-            const exists = prev.some((c) => getCandidateKey(c) === currentKey);
-            if (exists) return prev;
-            const next = [...prev, { ...currentCandidate, licenseType: currentCategory }];
-            try { window.localStorage.setItem(storageKey, JSON.stringify(next)); } catch {}
-            return next;
-        });
-    };
 
     const handleRestorePreviousBatch = () => {
         const sameMonthRecord = batchHistory.find(
@@ -541,12 +522,15 @@ export default function RegisterBookPrint({
             return;
         }
 
-        const keysToRestore = targetRecord.items.map((item) => getCandidateKey(item)).filter(Boolean);
+        const validItems = targetRecord.items.filter(
+            (item) => hasValidIdentity(item) && isExamDateOnOrAfterCutoff(getExamDateValue(item), REGISTER_CUTOFF_DATE)
+        );
+        const keysToRestore = validItems.map((item) => getCandidateKey(item)).filter(Boolean);
         setDismissedAutoKeys((prev) => prev.filter((k) => !keysToRestore.includes(k)));
         setSessionRemovedKeys((prev) => prev.filter((k) => !keysToRestore.includes(k)));
         setConfirmedList((prev) => {
             const map = new Map<string, TheoryFormData>();
-            for (const item of [...prev, ...targetRecord.items]) {
+            for (const item of [...prev, ...validItems]) {
                 const k = getCandidateKey(item);
                 if (k) map.set(k, item);
             }
@@ -558,7 +542,7 @@ export default function RegisterBookPrint({
     };
 
     const handlePrint = () => {
-        const allPrintedItems = mergedCandidates.map((item) => ({ ...item }));
+        const allPrintedItems = mergedCandidates.filter(hasValidIdentity).map((item) => ({ ...item }));
         const keysToArchive = allPrintedItems.map((item) => getCandidateKey(item)).filter(Boolean);
 
         window.print();
@@ -589,8 +573,7 @@ export default function RegisterBookPrint({
         }
     };
 
-    const handleClearSlot = (item: TheoryFormData | null) => {
-        if (!item) return;
+    const handleClearSlot = (item: TheoryFormData) => {
         const key = getCandidateKey(item);
         if (key) setSessionRemovedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
 
@@ -603,23 +586,23 @@ export default function RegisterBookPrint({
         if (getCandidateKey(currentCandidate) === key) onClearCurrentCandidate?.();
     };
 
-    const renderEntryRow = (item: TheoryFormData | null, index: number) => {
-        const fullName = item ? `${item.firstName || ''} ${item.lastName || ''}`.trim() : '';
-        const category: RegisterCategory | '' = item ? (normalizeCategory(item.licenseType) || 'B') : '';
-        const hours = item?.theoryHours ?? 20;
+    const renderEntryRow = (item: TheoryFormData, index: number) => {
+        const fullName = `${item.firstName || ''} ${item.lastName || ''}`.trim();
+        const category: RegisterCategory = normalizeCategory(item.licenseType) || 'B';
+        const hours = item.theoryHours ?? 20;
 
-        const unifiedNationalReg = item?.webReference || item?.nationalRegisterNumber || item?.dossierNumber || '';
-        const unifiedContractRef = item?.contractRef || item?.declarationNumber || item?.trainingCertificateNumber || '';
-        const vehicleOrPermit = item ? resolveVehicleOrPermit(item) : '';
+        const unifiedNationalReg = item.webReference || item.nationalRegisterNumber || item.dossierNumber || '';
+        const unifiedContractRef = item.contractRef || item.declarationNumber || item.trainingCertificateNumber || '';
+        const vehicleOrPermit = resolveVehicleOrPermit(item);
 
-        const rawStatus = String(item?.sessionPassed || '').trim();
+        const rawStatus = String(item.sessionPassed || '').trim();
         const isFailed = rawStatus === 'راسب' || rawStatus.includes('راسب');
-        const statusText = item ? (isFailed ? 'راسب' : rawStatus || 'ناجح') : '';
-        const statusDateText = item ? formatDateSlash(item?.sessionPassedDate || item?.examDate) : '';
+        const statusText = isFailed ? 'راسب' : rawStatus || 'ناجح';
+        const statusDateText = formatDateSlash(item.sessionPassedDate || item.examDate);
 
         return (
             <div
-                key={item?.id ? `${item.id}-${index}` : `empty-slot-${index}`}
+                key={getCandidateKey(item) || `row-${index}`}
                 className="register-row grid grid-cols-12 border-b-[2px] last:border-b-0 border-slate-950 bg-white text-slate-950"
             >
                 <div className="col-span-9 px-4 py-2 space-y-1 text-[13px] sm:text-[13.5px] font-bold leading-snug">
@@ -631,27 +614,27 @@ export default function RegisterBookPrint({
                     <div className="grid grid-cols-12 gap-3 items-baseline">
                         <div className="col-span-6 flex items-baseline gap-1.5">
                             <span className="shrink-0">تاريخ الازدياد:</span>
-                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{formatDateSlash(item?.birthDate)}</span>
+                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{formatDateSlash(item.birthDate)}</span>
                         </div>
                         <div className="col-span-6 flex items-baseline gap-1.5">
                             <span className="shrink-0">مكان الازدياد:</span>
-                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{item?.birthPlace || ''}</span>
+                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{item.birthPlace || ''}</span>
                         </div>
                     </div>
 
                     <div className="flex items-baseline gap-2">
                         <span className="shrink-0">رقم بطاقة التعريف الوطنية:</span>
-                        <span className="flex-1 font-black uppercase border-b border-dotted border-slate-800 px-1.5 min-h-[18px]">{item?.cin || ''}</span>
+                        <span className="flex-1 font-black uppercase border-b border-dotted border-slate-800 px-1.5 min-h-[18px]">{item.cin || ''}</span>
                     </div>
 
                     <div className="grid grid-cols-12 gap-3 items-baseline">
                         <div className="col-span-6 flex items-baseline gap-1.5">
                             <span className="shrink-0">تاريخ بداية التكوين:</span>
-                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{formatDateSlash(item?.registrationDate)}</span>
+                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{formatDateSlash(item.registrationDate)}</span>
                         </div>
                         <div className="col-span-6 flex items-baseline gap-1.5">
                             <span className="shrink-0">تاريخ نهاية التكوين:</span>
-                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{formatDateSlash(item?.trainingEndDate)}</span>
+                            <span className="flex-1 font-black border-b border-dotted border-slate-800 px-1 min-h-[18px]">{formatDateSlash(item.trainingEndDate)}</span>
                         </div>
                     </div>
 
@@ -672,7 +655,7 @@ export default function RegisterBookPrint({
                         </div>
                         <div className="col-span-3 flex items-baseline gap-0.5 justify-end">
                             <span className="shrink-0 text-[12px]">عدد الساعات:</span>
-                            <span className="w-8 font-black text-center border-b border-dotted border-slate-800 px-0.5 min-h-[18px]">{item ? hours : ''}</span>
+                            <span className="w-8 font-black text-center border-b border-dotted border-slate-800 px-0.5 min-h-[18px]">{hours}</span>
                         </div>
                     </div>
 
@@ -715,29 +698,33 @@ export default function RegisterBookPrint({
                     <div className="w-full flex-1 border-[1.5px] border-slate-950 rounded-2xl flex items-center justify-center text-xs font-black text-slate-900">
                         صورة
                     </div>
-                    {item && (
-                        <button
-                            type="button"
-                            onClick={() => handleClearSlot(item)}
-                            className="no-print mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[11px] font-black text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            title="إزالة معلومات المترشح من السجل"
-                        >
-                            <Trash2 size={12} />
-                            <span>إزالة</span>
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        onClick={() => handleClearSlot(item)}
+                        className="no-print mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[11px] font-black text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="إزالة معلومات المترشح من السجل"
+                    >
+                        <Trash2 size={12} />
+                        <span>إزالة</span>
+                    </button>
                 </div>
             </div>
         );
     };
 
-    const renderPageFrame = (pageSlots: Array<TheoryFormData | null>, pageIndex: number) => (
+    const renderPageFrame = (pageSlots: TheoryFormData[], pageIndex: number) => (
         <div
             key={`register-page-${pageIndex}`}
             className="register-book-frame border-[2px] border-slate-950 bg-white flex flex-col justify-between"
             dir="rtl"
         >
-            {pageSlots.map((item, idx) => renderEntryRow(item, idx))}
+            {pageSlots.length === 0 ? (
+                <div className="p-10 text-center text-sm font-black text-slate-400">
+                    لا توجد ملفات مطابقة للطباعة.
+                </div>
+            ) : (
+                pageSlots.map((item, idx) => renderEntryRow(item, idx))
+            )}
         </div>
     );
 
@@ -815,19 +802,6 @@ export default function RegisterBookPrint({
                             >
                                 <RotateCcw size={14} />
                                 <span>النسخة السابقة</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleConfirmCandidate}
-                                disabled={!canConfirmCurrent}
-                                className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 ${
-                                    canConfirmCurrent
-                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
-                                        : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                                }`}
-                            >
-                                <Check size={15} />
-                                <span>تأكيد</span>
                             </button>
                             <button
                                 type="button"

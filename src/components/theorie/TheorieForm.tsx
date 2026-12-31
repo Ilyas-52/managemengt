@@ -110,6 +110,117 @@ const normalizeDateInput = (raw: string): string => {
     return val;
 };
 
+const resolveCategoryASessionPassed = (obj: Record<string, any>): string => {
+    const raw = String(obj.sessionPassed ?? obj.session_passed ?? '').trim();
+    const statusText = String(obj.statusLabel ?? obj.exam_status ?? obj.status ?? '').trim().toLowerCase();
+    const sessionCode = String(obj.sessionLabel ?? obj.session_label ?? '').trim();
+
+    const t1 = String(obj.theory_result ?? '').trim().toLowerCase();
+    const t2 = String(obj.theory_result_2 ?? '').trim().toLowerCase();
+    const p1 = String(obj.practical_result ?? '').trim().toLowerCase();
+    const p2 = String(obj.practical_result_2 ?? '').trim().toLowerCase();
+
+    const isFailed =
+        raw.includes('راسب') ||
+        statusText.includes('راسب') ||
+        statusText.includes('echoue') ||
+        obj.is_failed === true ||
+        obj.failed === true ||
+        (t1 === 'echoue' && t2 === 'echoue') ||
+        (p1 === 'echoue' && p2 === 'echoue');
+
+    if (isFailed) return 'راسب';
+
+    const usedSession2 =
+        t2 === 'admis' ||
+        p2 === 'admis' ||
+        sessionCode === '02' ||
+        raw === '02' ||
+        raw.includes('2') ||
+        statusText.includes('02') ||
+        statusText.includes('2') ||
+        Boolean(String(obj.exam2Date || obj.exam2_date || '').trim());
+
+    if (usedSession2) return 'ناجح في الدورة 2';
+
+    const hasPassSignal =
+        Boolean(raw) ||
+        t1 === 'admis' ||
+        t2 === 'admis' ||
+        p1 === 'admis' ||
+        p2 === 'admis' ||
+        sessionCode === '01' ||
+        statusText.includes('admis') ||
+        statusText.includes('ناجح') ||
+        statusText.includes('passed');
+
+    return hasPassSignal ? 'ناجح في الدورة 1' : '';
+};
+
+const resolveFormSessionPassedLabel = (obj: Record<string, any>): string => {
+    const licenseCode = String(obj.licenseType ?? obj.license_type ?? '').trim().toUpperCase();
+    if (licenseCode === 'A' || licenseCode === 'A1') {
+        return resolveCategoryASessionPassed(obj);
+    }
+
+    const raw = String(obj.sessionPassed ?? obj.session_passed ?? '').trim();
+    const t1 = String(obj.theory_result ?? '').trim().toLowerCase();
+    const t2 = String(obj.theory_result_2 ?? '').trim().toLowerCase();
+    const p1 = String(obj.practical_result ?? '').trim().toLowerCase();
+    const p2 = String(obj.practical_result_2 ?? '').trim().toLowerCase();
+
+    const isFailed =
+        raw.includes('راسب') ||
+        obj.is_failed === true ||
+        obj.failed === true ||
+        (t1 === 'echoue' && t2 === 'echoue') ||
+        (p1 === 'echoue' && p2 === 'echoue');
+
+    if (isFailed) return 'راسب';
+
+    if (raw.includes('الدورة')) return raw;
+
+    const usedSession2 =
+        t2 === 'admis' ||
+        p2 === 'admis' ||
+        raw === '02' ||
+        raw.endsWith('2') ||
+        Boolean(String(obj.exam2Date || obj.exam2_date || '').trim() && (t1 === 'echoue' || p1 === 'echoue'));
+
+    const hasPassSignal =
+        Boolean(raw) ||
+        t1 === 'admis' ||
+        t2 === 'admis' ||
+        p1 === 'admis' ||
+        p2 === 'admis';
+
+    if (hasPassSignal) {
+        return usedSession2 ? 'ناجح في الدورة 2' : 'ناجح في الدورة 1';
+    }
+
+    return '';
+};
+
+const resolveSessionPassedDateValue = (obj: Record<string, any>): string => {
+    const direct = String(obj.sessionPassedDate ?? obj.session_passed_date ?? '').split('T')[0].trim();
+    if (direct) return direct;
+
+    const licenseCode = String(obj.licenseType ?? obj.license_type ?? '').trim().toUpperCase();
+    if (licenseCode === 'A' || licenseCode === 'A1') {
+        return String(
+            obj.exam2Date ||
+            obj.exam2_date ||
+            obj.practical_date ||
+            obj.theory_date ||
+            obj.examDate ||
+            obj.exam_date ||
+            ''
+        ).split('T')[0].trim();
+    }
+
+    return '';
+};
+
 // جدول truck_students لا يحتوي على عمود candidate_card
 const stripTruckCardFields = (obj: Record<string, any>) => {
     const cleaned = { ...obj };
@@ -139,8 +250,15 @@ const syncUnifiedFields = (obj: Record<string, any>) => {
         synced.status = 'active';
     }
 
-    const hasSessionPassed = String(synced.sessionPassed || '').trim().length > 0;
-    if (hasSessionPassed && !String(synced.sessionPassedDate || '').trim()) {
+    const computedSession = resolveFormSessionPassedLabel(synced);
+    if (computedSession) {
+        synced.sessionPassed = computedSession;
+    }
+
+    const computedDate = resolveSessionPassedDateValue(synced);
+    if (computedDate) {
+        synced.sessionPassedDate = computedDate;
+    } else if (String(synced.sessionPassed || '').trim().length > 0) {
         synced.sessionPassedDate = todayIso();
     }
 
@@ -236,6 +354,16 @@ export default function TheorieForm({
 
     const declarationValue = formData.declarationNumber || formData.contractRef || formData.trainingCertificateNumber || '';
     const webReferenceValue = formData.webReference || formData.dossierNumber || formData.nationalRegisterNumber || '';
+    const sessionPassedDisplay = resolveFormSessionPassedLabel(formData);
+    const sessionPassedDateDisplay = resolveSessionPassedDateValue(formData);
+    const inputSessionPassedValue =
+    sessionPassedDisplay ||
+    String(
+        formData.sessionPassed ||
+        (formData as any).session_passed ||
+        (formData.licenseType === 'A' && formData.exam2Date ? 'ناجح في الدورة 2' : '') ||
+        ''
+    ).trim();
 
     const inputBase = 'w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-900 outline-none focus:border-emerald-500';
 
@@ -408,15 +536,19 @@ export default function TheorieForm({
                             <label className="text-[11px] font-bold text-slate-500">تمديد - الصنف</label>
                             <input type="text" value={formData.extensionPermitCategory || ''} onChange={handleInputChange('extensionPermitCategory')} className={`${inputBase} text-center uppercase`} />
                         </div>
-
-                        <div className="flex flex-col gap-1">
+<div className="flex flex-col gap-1">
                             <label className="text-[11px] font-bold text-slate-500">ناجح في الدورة</label>
-                            <input type="text" readOnly value={formData.sessionPassed || ''} className={`${inputBase} bg-slate-50 text-center`} />
+                            <input
+                                type="text"
+                                readOnly
+                                value={inputSessionPassedValue}
+                                className={`${inputBase} bg-slate-50 text-center`}
+                            />
                         </div>
 
                         <div className="flex flex-col gap-1">
                             <label className="text-[11px] font-bold text-slate-500">بتاريخ</label>
-                            <DateField readOnly value={formData.sessionPassedDate} className={`${inputBase} bg-slate-50 text-right`} />
+                            <DateField readOnly value={sessionPassedDateDisplay} className={`${inputBase} bg-slate-50 text-right`} />
                         </div>
                     </div>
                 </div>
@@ -446,7 +578,6 @@ export default function TheorieForm({
             </div>
 
             {/* الدفعات والرسوم */}
-           {/* الدفعات والرسوم */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-3">
                 <div className="flex items-center justify-between">
                     <h2 className="text-xs font-black text-slate-600">الدفعات والرسوم</h2>
