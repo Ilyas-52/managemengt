@@ -116,8 +116,7 @@ export default function ExamRequestPrint({
     const extCatRaw =
       pick(candidate, 'extensionPermitCategory', 'extension_permit_category') ||
       pick(card, 'extensionPermitCategory', 'extension_permit_category');
-
-    setRequestType(extNum || extDate || extCatRaw ? 'extension' : '');
+setRequestType(extNum || extDate || extCatRaw ? 'extension' : 'first');
 
     const cinVal = (pick(candidate, 'cin') || pick(card, 'cin')).toUpperCase();
     const bDate = fmtDate(

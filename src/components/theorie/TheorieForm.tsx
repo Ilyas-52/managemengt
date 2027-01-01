@@ -647,9 +647,8 @@ export default function TheorieForm({
                                             className="w-full h-8 rounded-lg text-[10px] font-bold border border-slate-200 bg-white text-center outline-none"
                                         >
                                             <option value="">Vm: —</option>
-                                            <option value="د. إكرام">د. إكرام</option>
+                                            <option value="د. اسماء ">د. اسماء </option>
                                             <option value="د. نبيل">د. نبيل</option>
-                                            <option value="د. جمعة">د. جمعة</option>
                                         </select>
                                     </div>
                                 ) : (
